@@ -199,3 +199,22 @@ wrong.
     test. The parts are now joined with line breaks;
   - one fix script stopped at its third replacement (the formatter had changed the text), and the tests ran on the
     old code. Seen from the unchanged failures; fixed and checked that the change applied.
+
+## A6a: the frontend frame, the sign-in and the API types
+
+- **Done alone:** the Angular project, the storage, the interceptor, the frame, the OpenAPI document and its schema
+  rules, the type generator, the CI jobs, the tests and 15 mutations.
+- **Checked before choosing:** springdoc 3.3.1 is built on Spring Boot 4.2.0 (its parent POM), so no workaround.
+- **Went wrong, and found:**
+  - springdoc merged `Members.View` and `TenantSettings.View` into one schema, silently; seen in the first document;
+  - my own `ModelResolver` wrote OpenAPI 3.0 schemas into a 3.1 document, and `"type": "object"` disappeared from every
+    record; seen in the second document;
+  - `openapi-typescript` refused TypeScript 6; the npm override did not help; a package of its own did;
+  - the first browser runs: a redirect loop (the guard ran before `checkAuth()`), then "Token Endpoint not defined"
+    (the provider's endpoints were lost with the memory at the redirect). Both seen only in the real browser test,
+    not in the unit tests;
+  - two mutations survived at first (see the notes); the tests were made stricter.
+- **Not run locally as in CI:** Chromium needs system libraries that WSL lacks and I cannot install without `sudo`.
+  Locally the browser tests ran in Playwright's own image (same version); CI installs the libraries (`--with-deps`).
+- **For Szino:** the new CI jobs `frontend` and `frontend-e2e` are not required checks until they are added to the
+  ruleset.

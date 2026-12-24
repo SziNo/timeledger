@@ -105,6 +105,18 @@ Every route below needs a token (see "Sign-in"). Ids are UUIDs; other tenants' r
   who is demoted to member or deactivated stops being anyone's approver and any project's lead (those weeks go to
   the admins). A project's lead is an active admin or manager. Every change has an audit row.
 
+## The OpenAPI document
+
+`openapi.json` is the API's contract, made by springdoc from the code and committed. The frontend's types are
+generated from it (`apps/frontend/tools/openapi`). The running API never serves it (`springdoc.api-docs.enabled:
+false`; `/v3/api-docs` is a `404`).
+
+- After an API change: `./mvnw verify -Dit.test=OpenApiDocumentIT -Dtimeledger.openapi.write=true`, then
+  `npm run api:types` in `apps/frontend`, and commit both files.
+- CI fails if either file is out of date (`OpenApiDocumentIT`, and `npm run api:check` in the frontend job).
+- Schema names: a nested record is named with its outer class (`Members.View` is `MembersView`). Fields are
+  required unless `@Nullable`, which also allows `null`.
+
 ## Sign-in
 
 Every `/api` route except `/api/version` needs `Authorization: Bearer <access token>` from the identity provider

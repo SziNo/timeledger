@@ -16,22 +16,23 @@ another company's data**, enforced in three independent places:
 
 Work in progress, built phase by phase. Each phase is one reviewed pull request.
 
-| Phase | What                                                                    | Status      |
-| ----- | ----------------------------------------------------------------------- | ----------- |
-| A0    | the repository, the docs                                                | done        |
-| A1a   | backend skeleton, minimal CI, required checks, Dependabot               | done        |
-| A1b   | the image: Dockerfile, start-time measurements, smoke test              | done        |
-| A2a   | data model, Flyway, row-level security, the two roles, isolation tests  | done        |
-| A2b   | the demo data generator and `seed-demo`                                 | done        |
-| A3    | sign-in, Keycloak in compose, tenant from the token, memberships, roles | done        |
-| A4a   | projects, members, tenant settings, the audit log (the admin API)       | done        |
-| A4b   | time entries, the week view, rounding, copy last week                   | in review   |
-| A5a   | submitting, withdrawing, approving and rejecting weeks                  | done        |
-| A5b   | reports and the CSV export                                              | in review   |
-| A6    | frontend frame: Angular, OIDC login, week view, OpenAPI types           | not started |
-| A7    | frontend: approvals, reports, admin pages, audit log                    | not started |
-| A8    | full `docker compose`, complete CI, CSP measured in a browser           | not started |
-| A9    | wrap-up and the "Before the platform" list                              | not started |
+| Phase | What                                                                                  | Status      |
+| ----- | ------------------------------------------------------------------------------------- | ----------- |
+| A0    | the repository, the docs                                                              | done        |
+| A1a   | backend skeleton, minimal CI, required checks, Dependabot                             | done        |
+| A1b   | the image: Dockerfile, start-time measurements, smoke test                            | done        |
+| A2a   | data model, Flyway, row-level security, the two roles, isolation tests                | done        |
+| A2b   | the demo data generator and `seed-demo`                                               | done        |
+| A3    | sign-in, Keycloak in compose, tenant from the token, memberships, roles               | done        |
+| A4a   | projects, members, tenant settings, the audit log (the admin API)                     | done        |
+| A4b   | time entries, the week view, rounding, copy last week                                 | in review   |
+| A5a   | submitting, withdrawing, approving and rejecting weeks                                | done        |
+| A5b   | reports and the CSV export                                                            | done        |
+| A6a   | the frontend frame: Angular, the sign-in, the menu, OpenAPI types and the drift check | in review   |
+| A6b   | the week view                                                                         | not started |
+| A7    | frontend: approvals, reports, admin pages, audit log                                  | not started |
+| A8    | full `docker compose`, complete CI, CSP measured in a browser                         | not started |
+| A9    | wrap-up and the "Before the platform" list                                            | not started |
 
 ## Open points
 
@@ -55,13 +56,14 @@ Decided as out of scope for now, with the reason in `docs/project-notes.md`:
 
 ```text
 apps/api/        the backend (see apps/api/README.md)
-apps/frontend/   the Angular app                      (from A6)
+apps/frontend/   the Angular app (see apps/frontend/README.md)
 docs/            brief, notes, questions, the log
 scripts/         checks of the whole repository (compose-check.sh)
 compose.yaml     the local stack: PostgreSQL, Keycloak, the API with the demo data (local only)
 ```
 
-Run it locally: `docker compose up --build`, then see [`apps/api/README.md`](apps/api/README.md#run-locally).
+Run it locally: `docker compose up --build`, then see [`apps/api/README.md`](apps/api/README.md#run-locally). The
+frontend runs beside it with `npm start` in `apps/frontend` (until A8 adds it to compose).
 
 ## Documentation
 

@@ -552,3 +552,50 @@ An empty report (`200`, total 0), not an error. The filters narrow inside the sc
 condition for every report and export, so no filter can widen it.
 
 </details>
+
+## A6a: the frontend frame and the sign-in
+
+1. The tokens are only in memory, yet four values are in `sessionStorage` for a moment during the sign-in. Why, and
+   why is it acceptable?
+
+<details>
+<summary>Answer</summary>
+
+The sign-in leaves the page: the browser goes to the identity provider and comes back with a code, which is a new
+page load with an empty memory. To check the answer and trade the code, the app needs the state, the nonce, the PKCE
+code verifier and the provider's endpoints from before. They are removed as soon as the tokens arrive. They are not
+tokens: the code verifier is useless without the code of the same sign-in, and the endpoints are public.
+
+</details>
+
+2. Why does the interceptor parse the URL with `new URL(...)` instead of checking `url.startsWith('/api/')`?
+
+<details>
+<summary>Answer</summary>
+
+Because of URLs like `//evil.example.com/api/x` (protocol-relative: another host) and absolute URLs of other sites.
+`new URL(url, origin)` resolves them as the browser would, so the check compares the real origin and the real path.
+
+</details>
+
+3. springdoc made one schema called `View` for two different classes. Why is that dangerous for the frontend?
+
+<details>
+<summary>Answer</summary>
+
+The generated TypeScript type would describe only one of them, so the frontend would compile against wrong fields for
+the other endpoint, and nothing would fail until run time. Now a nested record is named with its outer class, and a
+name used twice stops the document.
+
+</details>
+
+4. With refresh token rotation, what happens if an attacker steals a refresh token and the user's tab refreshes first?
+
+<details>
+<summary>Answer</summary>
+
+The stolen token was already used, so Keycloak refuses it (`invalid_grant`); `KeycloakIT` tests exactly that. If the
+attacker is first, the user's next refresh fails and they have to sign in again: the theft becomes visible instead of
+silent.
+
+</details>

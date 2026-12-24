@@ -158,3 +158,18 @@ wrong.
 - Checked: the digest is the tag's (`docker buildx imagetools inspect`); `KeycloakIT` ran on 26.8.4-2;
   `scripts/compose-check.sh` 12 passed (it now builds the Keycloak image first, because it starts with
   `--no-build`).
+
+## A4b: time entries and the week view
+
+- **Done alone:** the rounding rule and its cases, the week service, the endpoints, the tests and 18 mutations.
+- **Went wrong, and found:**
+  - the first mutation run was partly worthless: six mutations replaced a condition with `if (false)`, which left a
+    variable unused, so Error Prone's `-Werror` stopped the build. My script first counted a failed compile as
+    "caught". The script now counts only a failing test, and those mutations keep their variables
+    (`&& Boolean.getBoolean("never")`);
+  - one mutation (archived projects offered in the week) survived: the test had no archived project. Added;
+  - the smoke test has 25 checks; I wrote 26 in A3 and A4a. Corrected in the notes.
+- **Checked:** the parallel 24-hour test needs the lock (without `FOR UPDATE` it failed three times out of three).
+- **Reasoned, not measured:** the test makes the week's row first, because when the row is new, the waiting insert
+  on the unique index could also put the saves in a row and hide a missing lock. I did not run the test without that
+  first save.

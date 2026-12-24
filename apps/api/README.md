@@ -54,25 +54,34 @@ seed-demo [--anchor-week=YYYY-MM-DD] [--if-empty]
 
 Every route below needs a token (see "Sign-in"). Ids are UUIDs; other tenants' rows are `404`, never `403`.
 
-| Method and path                         | Who      | What                                                                 |
-| --------------------------------------- | -------- | -------------------------------------------------------------------- |
-| `GET /api/me`                           | everyone | the signed-in member                                                 |
-| `GET /api/tenant`                       | everyone | the settings: name, time zone, first day of the week, rounding       |
-| `PUT /api/tenant`                       | admin    | change them (the first day is locked after the first submitted week) |
-| `GET /api/members`, `GET .../{id}`      | admin    | the members                                                          |
-| `PUT /api/members/{id}`                 | admin    | name, role, approver, active (members are never deleted)             |
-| `GET /api/projects`                     | everyone | admin: all; others: the projects they work on or lead                |
-| `POST /api/projects`                    | admin    | a new project (name, lead)                                           |
-| `PUT /api/projects/{id}`                | admin    | name, lead, archived (projects are never deleted)                    |
-| `GET /api/projects/{id}/members`        | admin    | who works on it                                                      |
-| `PUT`/`DELETE .../members/{memberId}`   | admin    | put someone on it, or take them off (both repeatable; entries stay)  |
-| `GET /api/audit?before=ID&limit=1..100` | admin    | the audit log, newest first; `next` is the `before` of the next page |
+| Method and path                                | Who      | What                                                                              |
+| ---------------------------------------------- | -------- | --------------------------------------------------------------------------------- |
+| `GET /api/me`                                  | everyone | the signed-in member                                                              |
+| `GET /api/tenant`                              | everyone | the settings: name, time zone, first day of the week, rounding                    |
+| `PUT /api/tenant`                              | admin    | change them (the first day is locked after the first submitted week)              |
+| `GET /api/members`, `GET .../{id}`             | admin    | the members                                                                       |
+| `PUT /api/members/{id}`                        | admin    | name, role, approver, active (members are never deleted)                          |
+| `GET /api/projects`                            | everyone | admin: all; others: the projects they work on or lead                             |
+| `POST /api/projects`                           | admin    | a new project (name, lead)                                                        |
+| `PUT /api/projects/{id}`                       | admin    | name, lead, archived (projects are never deleted)                                 |
+| `GET /api/projects/{id}/members`               | admin    | who works on it                                                                   |
+| `PUT`/`DELETE .../members/{memberId}`          | admin    | put someone on it, or take them off (both repeatable; entries stay)               |
+| `GET /api/audit?before=ID&limit=1..100`        | admin    | the audit log, newest first; `next` is the `before` of the next page              |
+| `GET /api/weeks/{weekStart}`                   | everyone | their own week: state, entries, day totals, the projects they can log time on     |
+| `POST /api/entries`                            | everyone | a new entry of their own (project, date, minutes, note)                           |
+| `PUT /api/entries/{id}`, `DELETE ...?version=` | everyone | change or delete their own entry                                                  |
+| `POST /api/weeks/{weekStart}/copy-previous`    | everyone | copy last week's rows: project and minutes, no note, never over an existing entry |
 
 - **Versions:** every editable row has a `version`. A `PUT` sends the version it was made on; if the row changed in
   the meantime, the answer is `409` with `urn:timeledger:problem:stale`. Reload and retry.
 - **Errors:** invalid input is `400` with `errors: [{field, message}]`. A broken rule is `409` with its own type:
   `stale`, `last-admin`, `week-start-locked`, `duplicate-name`, `project-archived`
   (`urn:timeledger:problem:<name>`).
+- **Entries:** minutes are rounded on save with the tenant's unit (to the nearest unit, half way up, at least one
+  unit) and stored rounded. A day has at most 24 hours; a date is at most the end of the current week (in the
+  tenant's time zone); time goes only on a project the member is on and that is not archived. A submitted or approved
+  week is read-only (`409 week-locked`); a rejected one can be changed again. More problem types: `day-full`,
+  `week-locked`.
 - **Rules:** the approver is an active admin or manager, never the member; the tenant keeps an active admin; someone
   who is demoted to member or deactivated stops being anyone's approver and any project's lead (those weeks go to
   the admins). A project's lead is an active admin or manager. Every change has an audit row.
@@ -158,7 +167,7 @@ PostgreSQL 18, schema `timeledger`, two roles. Details and the reasons: `docs/pr
 
 2. **On every release**, `migrate` (the same image) applies `src/main/resources/db/migration` as the owner role.
    Several copies at once are safe (Flyway's advisory lock). `V1` the tables and row-level security, `V2` the
-   `version` columns (A4a). Migrations are expand/contract: the old version of the
+   `version` columns (A4a), `V3` the entries' `version` (A4b). Migrations are expand/contract: the old version of the
    API keeps running while they run.
 
 **Row-level security** is enabled and forced on every table, so neither the app nor the owner sees a row unless

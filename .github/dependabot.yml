@@ -40,6 +40,21 @@ updates:
       keycloak:
         patterns: ["*"]
 
+  # The local web edge (apps/frontend/Dockerfile: Node for the build, nginx to serve it). Node's
+  # major stays with .nvmrc and engines: a new major is a decision of its own, not an update.
+  - package-ecosystem: docker
+    directory: /apps/frontend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+    groups:
+      web-edge:
+        patterns: ["*"]
+
   # The other images of compose.yaml (PostgreSQL). TestDatabase pins the same PostgreSQL image:
   # an update here is copied there in the same pull request (apps/ cannot read compose.yaml).
   - package-ecosystem: docker-compose

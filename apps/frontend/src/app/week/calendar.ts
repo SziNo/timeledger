@@ -73,6 +73,17 @@ export function formatWeek(weekStart: string): string {
   }).formatRange(toUtc(weekStart), toUtc(addDays(weekStart, 6)));
 }
 
+/** "21 Dec, 16:05": an instant, on the clock of {@code timeZone} (the tenant's). */
+export function formatInstant(instant: string, timeZone: string): string {
+  return new Intl.DateTimeFormat(UI_LOCALE, {
+    timeZone,
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(instant));
+}
+
 function toUtc(date: string): Date {
   return new Date(`${date}T00:00:00Z`);
 }

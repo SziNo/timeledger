@@ -1,7 +1,8 @@
 # Timeledger frontend
 
 Angular 22 (standalone components, signals, zoneless), Angular Material, strict TypeScript. The sign-in uses
-`angular-auth-oidc-client` (code flow with PKCE). Status: the frame (A6a), the week view (A6b), approvals and reports (A7a); the admin pages come in A7b.
+`angular-auth-oidc-client` (code flow with PKCE). Status: every page is built: the frame (A6a), the week view (A6b), approvals and reports (A7a), the admin pages
+(A7b).
 
 ## Run locally
 
@@ -101,3 +102,16 @@ and Los Angeles (west of UTC) to prove it.
 The gateway limits each tenant (A9's "Before the platform" list); the API itself does not. After a `429` the frame
 shows how long to wait, from `Retry-After` (seconds or an HTTP date; 30 seconds without one, at most 10 minutes), and
 counts down. Nothing is retried by itself: that would only add to the load.
+
+## Administration
+
+`/admin` (admins only; the API answers `403` to anyone else) has four tabs:
+
+- **Members:** name, role, approver, active. New members come from the `add-member` command.
+- **Projects:** create, rename, set the lead, archive, and who works on each.
+- **Settings:** the company name, time zone, first day of the week (locked once weeks were submitted) and rounding.
+- **Audit log:** what changed, newest first, 50 at a time.
+
+The rules belong to the API: the last active admin, who may approve or lead, nobody added to an archived project. A
+refusal is shown with the API's reason. Every change sends the version it read, so a change made elsewhere first gives
+a `409` and the page reads the data again.

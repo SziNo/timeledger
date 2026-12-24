@@ -254,3 +254,11 @@ wrong.
   restored, and `apps/frontend/.prettierignore` now names it too (`apps/` stays self-contained).
 - **Not tested end to end:** a decision in the browser (it would use up the demo data) and a real 429 (the local
   stack has no gateway). Both are unit tests.
+
+## A7b: the admin pages and the audit log
+
+- **Done alone:** the four admin pages, their tests, the read-only admin browser test.
+- **Recorded for A8, as Szino decided:** a fresh database for the browser tests, a real approval in the browser, and
+  one demo user per data-changing test (not `workers: 1`).
+- **Left out on purpose:** a browser test that changes admin data. The tenant settings are shared by every test, so
+  it waits for the fresh database of A8.

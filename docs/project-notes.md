@@ -207,7 +207,7 @@ at a time. These are the results. Each one names the rejected alternatives.
 | A6b   | the week view; the Maven Wrapper's download cached in CI                                                        |
 | A7a   | approvals, reports with a chart and the CSV download, a kind 429; npm refuses a wrong Node                      |
 | A7b   | the admin pages (members, projects, settings), the audit log                                                    |
-| A8    | the full `docker compose`, the rest of CI, the CSP measured in a browser                                        |
+| A8    | the full `docker compose`, the rest of CI, the CSP measured in a browser; browser tests on a fresh database     |
 | A9    | wrap-up and the "Before the platform" list                                                                      |
 
 - The backend of the members and tenant settings pages had no phase in the brief; it is in A4, before the frontend
@@ -2049,3 +2049,66 @@ managers and members use; A7b holds the admin pages and the audit log. Each is o
     fills the width.
 
   One mutation did not compile at first (my mistake); it was rewritten and then caught.
+
+## A7b: the admin pages and the audit log
+
+### What was built
+
+- `/admin` with four tabs (`mat-tab-nav-bar`, each tab its own lazy route):
+  - **Members:** edit the name, role, approver and active;
+  - **Projects:** create, edit (name, lead, archived), the people on each, add and remove;
+  - **Settings:** name, time zone, first day of the week, rounding;
+  - **Audit log:** newest first, "Older entries" with the API's cursor.
+- `AdminApi`, `formatInstant` (moved to `calendar.ts`, shared with the approvals page), `TenantService.set`.
+- The placeholder page is gone: every route has its page.
+- Unit tests 55 → 76; browser tests 5 → 6 (an admin goes through the four tabs, changing nothing).
+
+### Why: the decisions
+
+- **One admin page with tabs, each tab a route** (`/admin/members`, ...): a tab can be linked and reloaded, and the
+  browser's Back works. Rejected: tabs without routes (`mat-tab-group`): a reload always opens the first tab.
+- **The rules stay in the API.** The page offers only what can work: approvers and leads are active admins and
+  managers, never the member themselves; the people offered for a project are active and not on it yet; an archived
+  project offers no "Add". The API checks it all again (`AdminApiIT`). A refusal shows the
+  API's detail and its field messages, and the form stays open to fix it. Only a `stale` answer closes it and reads
+  the list again.
+- **The first day of the week is shown locked** when the API says `weekStartLocked`. The form still sends it
+  (`getRawValue`), because the API needs the whole settings.
+- **Saved settings are used at once** (`TenantService.set`): the week view and the reports follow the new time zone
+  without a reload.
+- **Time zones from the browser** (`Intl.supportedValuesOf('timeZone')`, the IANA names the API checks). The current
+  one is kept in the list even if a browser lacks it.
+- **Audit details are shown as one line of JSON text**, never as HTML: the details hold names that people typed.
+- **The admin browser test changes nothing:** the tenant settings are shared by every test, and a fresh database comes
+  in A8.
+
+### Decided for A8 (Szino)
+
+- The browser tests run on a fresh database: before each run the stack goes `down -v` and up with the demo seed.
+- With that, a real decision (approve) is tested in the browser, and it can be repeated.
+- **Every test that changes data uses its own demo user**, so the tests can run in parallel and none depends on the
+  order of another. Rejected: `workers: 1`, which would only hide such a dependency.
+
+### Deviations from the plan
+
+- No deviation from A7's scope; the admin browser test is read-only until A8.
+
+### Results
+
+- Frontend: lint, type check, 76 unit tests, the drift check, the production build with its CSP, 6 browser tests
+  against the local stack: all exit 0. Backend, image, smoke test and compose check as in the pull request.
+- Seen failing: 19 mutations, each caught by a unit test:
+
+  | Mutation                                                                  | Failing test         |
+  | ------------------------------------------------------------------------- | -------------------- |
+  | a member may approve themselves / plain members offered as approver       | `members-page.spec`  |
+  | the version not sent / the name not trimmed                               | `members-page.spec`  |
+  | no reload after `stale` / the form closed on any refusal                  | `members-page.spec`  |
+  | plain members offered as lead                                             | `projects-page.spec` |
+  | people already on the project, or deactivated, offered                    | `projects-page.spec` |
+  | people added to an archived project / removing with `PUT` / no version    | `projects-page.spec` |
+  | the first day editable when locked / the locked value not sent            | `settings-page.spec` |
+  | the saved settings not used / the current time zone dropped               | `settings-page.spec` |
+  | the audit cursor not passed / the details as markup / the browser's clock | `audit-page.spec`    |
+
+  One mutation did not compile at first (it used a pipe that was not imported); it was rewritten and then caught.

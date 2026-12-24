@@ -12,6 +12,11 @@ export class TenantService {
 
   readonly settings = this.current.asReadonly();
 
+  /** After an admin saved them: the week view and the reports use the new ones at once. */
+  set(settings: TenantSettings): void {
+    this.current.set(settings);
+  }
+
   load(): void {
     this.http
       .get<TenantSettings>('/api/tenant')

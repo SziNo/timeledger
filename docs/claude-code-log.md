@@ -43,3 +43,21 @@ wrong.
   - my first "break the code" check of the request log did not compile (`-Werror`), so it proved nothing; it was
     repeated with a change that compiles, and then the test failed as expected.
 - **Deviation from the plan:** no `wrapperSha256Sum`, because the wrapper is script-only and has no jar to check.
+
+## A1b: the image
+
+- **Done alone:** the eight image variants, the measurement and smoke test scripts, the Dockerfile.
+- **Went wrong, and found by checks:**
+  - the Maven wrapper's checksum failed in the JDK image: without `unzip`, `mvnw` downloads the `.tar.gz`; fixed with
+    `unzip` in the build stage (a `.tar.gz` URL is refused by `mvnw`);
+  - the JVM options were first in the `ENTRYPOINT`, where `JDK_JAVA_OPTIONS` cannot change them; moved into one
+    `ENV JDK_JAVA_OPTIONS`;
+  - **a wrong conclusion, corrected:** I said a GC change makes the AOT cache unusable, from a test that really failed
+    because of a different class path. Measured again: on JDK 25.0.5.1 the cache works with another GC;
+  - the start without a database was 2.5 s slower; the first guess (`spring.sql.init.mode`) was wrong, the stack trace
+    showed Hibernate's `ddl-auto` default; fixed, with a test that was seen failing first;
+  - two first attempts at tests proved nothing: a Hikari metric that was not yet counting during the start, and a
+    smoke test that stopped at `docker port` instead of reporting the JVM's error. Both were replaced.
+- **Unsure:** why the final image is about 1.5 s slower at 0.5 CPU than the same variant measured earlier (host noise
+  explains part of it: the old image itself was 1.7 s slower an hour later). The probe is sized from the worst value of
+  the final image, with a margin of two.

@@ -222,6 +222,7 @@ Collected here as it grows; finished in A9.
 - PostgreSQL 19: check whether RDS offers it, then move the tests and the compose file together.
 - Cognito: does it rotate refresh tokens?
 - Cognito: the custom tenant attribute must not be writable by the app client.
+- The image's resources, probes and TLS settings: see "A1b: the image", "Before the platform" additions.
 
 ## A0: the repository
 
@@ -447,4 +448,213 @@ public record TimeledgerProperties(
 config.setInitializationFailTimeout(-1);
 // A short wait, so /readyz answers quickly when the database is gone.
 config.setConnectionTimeout(3_000);
+```
+
+## A1b: the image
+
+### What was built
+
+- `apps/api/Dockerfile`: a multi-stage build for `linux/amd64`. A `jlink` runtime made from Temurin 25.0.5.1 runs on
+  `gcr.io/distroless/base-debian13`, with a Java AOT cache created at build time. Every base image is pinned by
+  digest.
+- `apps/api/scripts/smoke-test.sh`: runs the image the way the platform will and checks the platform contract.
+- `apps/api/scripts/measure-startup.sh`: measures the start time and memory with a pod's resources.
+- CI: a new `image` job (build, then the smoke test) and `shellcheck` in the `lint` job. Dependabot: the `docker`
+  ecosystem for the base images.
+- Two fixes found by the measurements: `spring.jpa.hibernate.ddl-auto: none`, and the removal of the
+  `hibernate.dialect` setting (Hibernate warned that it is not needed).
+
+### The measurements
+
+Measured on a laptop: 16 logical CPUs, 15 GiB RAM, WSL 2, Docker 29.8. Every container ran with the pod's expected
+resources: `--memory=768m` and `--cpus=1` (the usual case) or `--cpus=0.5` (the CPU request: what a pod gets on a busy
+node). Each value: 5 runs, the median and the worst. "healthz" is the time from `docker run` until `/healthz` answers 200. "Working set" is `memory.current` minus inactive file cache from the container's cgroup, which is what Kubernetes
+compares with the memory limit. It was read right after the start, and as the highest value during 30 s of
+ApacheBench load (16 parallel clients on `/api/version`).
+
+The variants:
+
+| Variant | Runtime                                              | AOT cache |
+| ------- | ---------------------------------------------------- | --------- |
+| A       | `eclipse-temurin:25.0.5.1_2-jre-noble`               | no        |
+| B       | `eclipse-temurin:25.0.5.1_2-jre-noble`               | yes       |
+| C       | `jlink` runtime on `gcr.io/distroless/base-debian13` | no        |
+| D       | `jlink` runtime on `gcr.io/distroless/base-debian13` | yes       |
+
+Each was built twice: with `-XX:+UseSerialGC` and with `-XX:+UseG1GC` (the same flag in the training run and at run
+time). The variants differ from the final Dockerfile only in the runtime stage (A and B: `FROM` the Temurin JRE
+instead of the `jre` and distroless stages), the GC flag in `JDK_JAVA_OPTIONS`, and, for A and C, no `aot` stage and
+no `-XX:AOTCache` in the `ENTRYPOINT`.
+
+| Variant  | CPUs | healthz ms (median / worst) | Spring "Started in" ms | Working set MiB (start / load) | Size MB |
+| -------- | ---- | --------------------------- | ---------------------- | ------------------------------ | ------- |
+| A Serial | 1    | 8490 / 8963                 | 7486 / 7997            | 209 / 236                      | 540     |
+| A G1     | 1    | 9066 / 9360                 | 8005 / 8186            | 229 / 263                      | 540     |
+| B Serial | 1    | 4987 / 5237                 | 3919 / 4199            | 189 / 207                      | 659     |
+| B G1     | 1    | 5457 / 5584                 | 4305 / 4503            | 228 / 265                      | 659     |
+| C Serial | 1    | 8769 / 8923                 | 7605 / 7789            | 203 / 229                      | 283     |
+| C G1     | 1    | 8695 / 8976                 | 7606 / 7867            | 233 / 269                      | 283     |
+| D Serial | 1    | 4962 / 5426                 | 3917 / 4324            | 190 / 201                      | 402     |
+| D G1     | 1    | 5205 / 5347                 | 3998 / 4205            | 209 / 227                      | 402     |
+| A Serial | 0.5  | 19878 / 20410               | 17603 / 18492          | 207 / 228                      | 540     |
+| A G1     | 0.5  | 19631 / 20985               | 17381 / 18355          | 216 / 277                      | 540     |
+| B Serial | 0.5  | 8972 / 9477                 | 7293 / 7707            | 170 / 200                      | 659     |
+| B G1     | 0.5  | 9532 / 9911                 | 7606 / 7908            | 185 / 217                      | 659     |
+| C Serial | 0.5  | 15699 / 16650               | 13689 / 14817          | 218 / 238                      | 283     |
+| C G1     | 0.5  | 16424 / 17771               | 14376 / 15885          | 220 / 237                      | 283     |
+| D Serial | 0.5  | 9153 / 9197                 | 7401 / 7408            | 171 / 196                      | 402     |
+| D G1     | 0.5  | 9088 / 9779                 | 7295 / 7906            | 187 / 221                      | 402     |
+
+The sizes are uncompressed (`docker image inspect`); the AOT cache itself is about 97 MB. The load's throughput
+varied between 100 and 900 requests per second from run to run, with no pattern by variant: it is not a comparison of
+speed, only a way to make the app work while its memory is read.
+
+The final image (D with SerialGC, after the two fixes), measured again afterwards:
+
+| Database                              | CPUs | healthz ms (median / worst) | Working set MiB (start / load) |
+| ------------------------------------- | ---- | --------------------------- | ------------------------------ |
+| running                               | 1    | 5216 / 5683                 | 174 / 199                      |
+| running                               | 0.5  | 12520 / 13747 (10 runs)     | 166 / 180                      |
+| unreachable (the host does not exist) | 1    | 4774 / 5189                 | 174 / 198                      |
+| unreachable (the host does not exist) | 0.5  | 11282 / 12559               | 166 / 176                      |
+
+**The numbers drift between sessions.** The same D Serial image measured 9153 ms (median, 0.5 CPU) in the first
+session and 10826 ms an hour later, on the same machine. That is why the probe is sized from the worst value of all
+the runs of the final image, with a margin of two.
+
+### Why: the decisions
+
+- **D (jlink + distroless + AOT cache) wins.** At 0.5 CPU it starts in about half the time of the variants without the
+  cache. It is 257 MB smaller than B, which is just as fast. And it has no shell and no package manager.
+  - Without the cache, the jlink runtime (C) is faster than the Temurin JRE (A) at 0.5 CPU. A smaller module image
+    may be the reason; this was not investigated, because the cache makes the difference small.
+  - Rejected: `gcr.io/distroless/java25-debian13`. It carries Debian's own OpenJDK build, not the Temurin build the
+    tests and CI use.
+- **SerialGC, set explicitly.** For D, the medians of Serial and G1 are within 0.3 s of each other at both CPU points,
+  and Serial's worst case at 0.5 CPU is 0.6 s better. Serial uses 20–60 MiB less memory under load.
+  It is also what the JVM picks by itself with less than 2 CPUs. G1 pays off with more CPUs and larger heaps; if
+  the CPU request ever goes to 2 or more, measure again.
+- **One `ENV JDK_JAVA_OPTIONS` for every JVM option**, read by both the training run and the real run. The first
+  version had the options in the `ENTRYPOINT`, and that has two problems. `JDK_JAVA_OPTIONS` is put _before_ the
+  command line, so an operator could not change any option set there. And a second GC flag next to the one in the
+  `ENTRYPOINT` stops the JVM with "conflicting collector combinations".
+- **What the GC has to do with the AOT cache: a correction.** The plan, and Claude Code during the work, said that a
+  cache made with one GC cannot be used with another. On this JDK (25.0.5.1) that is **not** true, measured:
+  - with the SerialGC cache, `-XX:+UseG1GC -XX:AOTMode=on` starts. The log says `Using AOT-linked classes: true`, and
+    the archived heap is "mapped" with a relocation instead of "loaded";
+  - the start time with G1 is the same as with Serial;
+  - the earlier "Unable to use AOT cache" was caused by a **different class path** (`java -version`, without
+    `-jar /app/app.jar`), not by the GC.
+
+  The GC flag stays explicit anyway: it was measured, it keeps the training run and the real run alike, and it does
+  not depend on the machine. **What does make the cache unusable**, as tested or as the JVM logs it: another JDK, another
+  class path, and different `UseCompressedOops`, `UseCompressedClassPointers` or `UseCompactObjectHeaders` settings.
+  With the default `AOTMode=auto` the app then still starts, only with a warning on stderr, at the speed of variant
+  C: about twice as slow at 0.5 CPU.
+
+- **The training run** starts the app once during the build, without a database (`-Dspring.context.exit=onRefresh`,
+  dummy `TIMELEDGER_DB_*` values). The pool does not connect, so it needs nothing from outside. It runs in a stage built
+  `FROM` the final runtime, so the JVM is the same; distroless has no shell, so `RUN` uses the exec form.
+- **`spring.jpa.hibernate.ddl-auto: none`** (found by the measurements). Without the database, the start was 2.5 s
+  slower: Hibernate's default `ddl-auto` asks the pool for a connection to see whether the database is embedded, and
+  that waited for the 3-second connection timeout. A new test (`NoDatabaseAtStartIT`) counts the requests for a
+  connection until the app is ready; it was seen failing (1 request) without the setting. Writing `none` out is also
+  right for its own sake: Flyway owns the schema. A first guess, `spring.sql.init.mode: never`, made no difference,
+  as the test showed, so it was left out.
+- **TLS.** The smoke test's PostgreSQL accepts only TLS (`hostssl` in `pg_hba.conf`), with a certificate signed by a CA
+  made for each run. The app connects with `sslmode=verify-full`. A second container, with a CA that did not sign the
+  server, must stay at `/readyz` 503: it does, so verification really happens. In Java 25 all of TLS, the elliptic
+  curves included, is in `java.base`: the `jdk.crypto.ec` module of older JDKs is gone, and none is missing.
+- **No `jdk.localedata`.** The API formats nothing with a locale (ISO-8601 dates, plain numbers; the frontend formats
+  for the user), and code that needs a locale uses `Locale.ROOT`. Phase A5's CSV export follows this rule, with a test
+  that the output does not depend on the default locale.
+- **`unzip` in the build stage.** Without `unzip`, `mvnw` quietly downloads the Maven `.tar.gz` instead of the `.zip`,
+  and the `.zip`'s checksum fails (safely: the build stops). `mvnw` accepts only a `.zip` URL, so the fix is `unzip` in
+  the JDK image.
+- **The commit** comes in as `--build-arg GIT_COMMIT` (no `.git` in the build context) and becomes `git.properties`
+  and the OCI label `org.opencontainers.image.revision`.
+- **No `HEALTHCHECK`**: Kubernetes does not use it, and the image has no `curl`.
+- **The tests are not run in the image build**: CI's `backend` job runs them. The static checks (Spotless, Error Prone,
+  the enforcer) still run in the build.
+- **The measurements are not in CI**: shared runners are too noisy to size a probe on.
+
+### Memory
+
+The highest working set under load of any variant with SerialGC and the cache was 207 MiB (B, 1 CPU); the final image
+reached 199 MiB. That is 27 % of the 768 MiB limit, far below the 85 % at which the limit would go up to 1 GiB. The limit stays
+at 768 MiB. Two notes: the load only reached `/api/version`, which does not touch the database, and the heap may grow
+to 75 % of the limit (576 MiB) before the GC works hard. The measurement is repeated in A9, when the real endpoints
+exist.
+
+### The startupProbe
+
+The worst start of the final image at 0.5 CPU was 13.7 s (`/healthz`); twice that is 27.5 s. Suggested:
+`startupProbe` on `/healthz`, port 8081, `periodSeconds: 2`, `failureThreshold: 15` (30 s). It is on the "Before the
+platform" list.
+
+### How it works
+
+The JVM options, in one place for the training run and the real run (`apps/api/Dockerfile`):
+
+```dockerfile
+ENV JDK_JAVA_OPTIONS="-XX:+UseSerialGC -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -Djava.io.tmpdir=/tmp -Duser.home=/tmp -Xlog:disable -Xlog:all=warning:stderr"
+
+FROM app AS aot
+ENV TIMELEDGER_DB_HOST=training.invalid ...
+RUN ["/opt/java/openjdk/bin/java", "-XX:AOTCacheOutput=/app/app.aot", "-Dspring.context.exit=onRefresh", "-jar", "/app/app.jar"]
+```
+
+The smoke test's proof that the cache is used: it starts the image with its own options plus `-XX:AOTMode=on` (the
+JVM refuses to start without a usable cache) and `-Xlog:aot=info:stderr`, and finds:
+
+```text
+[0.002s][info][aot] Opened AOT cache /app/app.aot.
+[0.059s][info][aot] Using AOT-linked classes: true (static archive: has aot-linked classes)
+```
+
+Run against variant C (no cache), the smoke test fails, as it should: `Unable to use AOT cache.`
+
+### Results
+
+- `./mvnw -B clean verify`: exit 0, 20 unit tests and 16 integration tests (one more than A1a:
+  `NoDatabaseAtStartIT.startsWithoutAskingForAConnection`).
+- `scripts/smoke-test.sh`: 19 checks passed, exit 0.
+- `shellcheck`, `actionlint`, `zizmor`, Prettier: see the pull request.
+
+### "Before the platform" additions
+
+- Pod resources: requests `cpu: 500m`, `memory: 768Mi`; limits `memory: 768Mi`, no CPU limit.
+- `startupProbe`: `/healthz` on 8081, `periodSeconds: 2`, `failureThreshold: 15`. Then liveness on `/healthz` and
+  readiness on `/readyz`.
+- `/tmp` as an `emptyDir` (the root filesystem is read-only).
+- The RDS CA bundle mounted as a file, its path in `TIMELEDGER_DB_SSLROOTCERT`, with `TIMELEDGER_DB_SSLMODE=verify-full`.
+- The image is built for `linux/amd64` only.
+- Measure the start time again on a real node, and adjust the probe.
+
+### The code, with its comments
+
+The final stage of `apps/api/Dockerfile`:
+
+```dockerfile
+FROM app
+ARG GIT_COMMIT=""
+LABEL org.opencontainers.image.revision="${GIT_COMMIT}" ...
+COPY --from=aot /app/app.aot /app/app.aot
+USER 10001:10001
+EXPOSE 8080 8081
+# Exec form: java is PID 1 and gets SIGTERM directly (graceful shutdown).
+ENTRYPOINT ["/opt/java/openjdk/bin/java", "-XX:AOTCache=/app/app.aot", "-jar", "/app/app.jar"]
+CMD ["api"]
+```
+
+The smoke test's TLS check (`apps/api/scripts/smoke-test.sh`):
+
+```bash
+# Only TLS connections are allowed, so a plain connection cannot pass by accident.
+printf 'local all all trust\nhostssl all all all scram-sha-256\nhost all all all reject\n' >"$certs/pg_hba.conf"
+...
+ssl_rows=$(docker exec "$db" psql -U postgres -tAc \
+  "select count(*) filter (where s.ssl), count(*) filter (where not s.ssl)
+     from pg_stat_ssl s join pg_stat_activity a using (pid)
+    where a.application_name = 'PostgreSQL JDBC Driver'")
 ```

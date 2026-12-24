@@ -84,10 +84,43 @@ The requests are `http_server_requests_seconds_*`; their `uri` label is the rout
 (`uri="/api/projects/{id}"`), never the raw path. A request that matches no route has `uri="NOT_FOUND"` or
 `uri="UNKNOWN"` (Micrometer's names).
 
+## The image
+
+```bash
+docker buildx build --platform linux/amd64 --load --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) \
+  -t timeledger-api apps/api
+apps/api/scripts/smoke-test.sh timeledger-api                  # the platform contract, see below
+apps/api/scripts/measure-startup.sh timeledger-api 0.5 768m 5  # start time and memory
+```
+
+- A `jlink` runtime (Temurin 25.0.5.1, only the modules the app uses) on `gcr.io/distroless/base-debian13`, with a
+  Java AOT cache made at build time. Base images are pinned by digest; Dependabot updates them.
+- Runs as `10001:10001`; works with a read-only root filesystem and a writable `/tmp`. No shell in the image.
+- `ENTRYPOINT` is the JVM with the AOT cache; `CMD` is `api`. Another command: `docker run timeledger-api <command>`.
+- **The JVM options are all in `JDK_JAVA_OPTIONS`** (SerialGC, `MaxRAMPercentage=75`, JVM warnings to stderr). The
+  AOT training run at build time uses the same variable, so the cache matches the real run. To change an option,
+  replace the whole variable (start from the image's value: `docker image inspect`).
+- The API formats nothing with a locale: dates are ISO-8601, numbers are plain JSON numbers, and the frontend
+  formats them for the user. That is why the runtime has no `jdk.localedata` module. Code that needs a locale must
+  use `Locale.ROOT`.
+
+Suggested pod resources (from the measurements in `docs/project-notes.md`, phase A1b): requests `cpu: 500m`,
+`memory: 768Mi`; limits `memory: 768Mi`, no CPU limit. `startupProbe` on `/healthz` (port 8081) with
+`periodSeconds: 2`, `failureThreshold: 15` (30 s).
+
+### The smoke test
+
+`scripts/smoke-test.sh <image> [expected-commit]` runs the image like the platform would and checks: UID 10001,
+read-only root filesystem, the AOT cache really used (`-XX:AOTMode=on`, so the JVM refuses to start otherwise), a TLS
+connection to PostgreSQL 18.7 with `sslmode=verify-full` against a CA made for the run (and a refused connection with
+a CA that did not sign the server), the ports and endpoints, `HEAD`, problem+json, JSON-only stdout, a stop within
+25 s with exit code 143, and exit code 64 for an unknown command. Needs docker, curl, openssl and jq.
+
 ## Build and test
 
-Needs JDK 25 (Temurin, see `.sdkmanrc` in the repository root) and Docker (for Testcontainers). Maven comes through the
-wrapper.
+Needs JDK 25 (Temurin, see `.sdkmanrc` in the repository root), Docker (for Testcontainers) and `unzip` (the Maven
+wrapper checks the checksum of the Maven `.zip`; without `unzip` it would fetch the `.tar.gz`, and the check fails).
+Maven comes through the wrapper.
 
 ```bash
 ./mvnw verify          # format check, enforcer, javac -Werror + Error Prone, unit and integration tests

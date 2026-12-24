@@ -163,3 +163,64 @@ It is the checksum of `maven-wrapper.jar`, and this wrapper is script-only: ther
 is checked with `distributionSha256Sum`.
 
 </details>
+
+## A1b: the image
+
+1. The startupProbe is sized from a measurement at `--cpus=0.5`, not at 1 CPU. Why?
+
+<details>
+<summary>Answer</summary>
+
+The pod requests 500m CPU and has no CPU limit. On a quiet node it may use more, but on a busy node it is only
+guaranteed its request. The probe must survive the worst case, or Kubernetes kills pods that are only starting
+slowly, on exactly the nodes that are already under pressure.
+
+</details>
+
+2. Why are all the JVM options in `ENV JDK_JAVA_OPTIONS` and not in the `ENTRYPOINT`?
+
+<details>
+<summary>Answer</summary>
+
+Two reasons. The AOT training run at build time reads the same variable, so the cache is made with exactly the
+options of the real run. And the JVM puts `JDK_JAVA_OPTIONS` before the command line: options in the `ENTRYPOINT`
+could not be changed by an operator, and a second GC flag would even stop the JVM ("conflicting collector
+combinations").
+
+</details>
+
+3. Does switching from SerialGC to G1 make the AOT cache useless?
+
+<details>
+<summary>Answer</summary>
+
+Not on JDK 25.0.5.1, measured: with `-XX:AOTMode=on` (start only with a usable cache) the image starts with G1, and
+the log says `Using AOT-linked classes: true`. **The trap:** both Szino's review and Claude Code's first reading said
+it would. The failure that seemed to prove it came from a different class path (`java -version` instead of
+`-jar /app/app.jar`). What does make the cache unusable: another JDK, another class path, or other compressed-pointer
+and object-header settings.
+
+</details>
+
+4. Without the database, the start was 2.5 s slower than with it. What was the cause, and how is it now guarded?
+
+<details>
+<summary>Answer</summary>
+
+Hibernate's default `ddl-auto` asks the pool for a connection to find out whether the database is embedded; with the
+database down, that waited for the 3-second connection timeout. `ddl-auto: none` removes it (Flyway owns the schema
+anyway). `NoDatabaseAtStartIT` counts every request for a connection until the app is ready and expects zero; it was
+seen failing without the setting.
+
+</details>
+
+5. How does the smoke test show that `sslmode=verify-full` really verifies the server?
+
+<details>
+<summary>Answer</summary>
+
+A second app container gets a CA that did not sign the database's certificate. It starts (`/healthz` 200) but never
+becomes ready (`/readyz` 503), because the TLS handshake is refused. The first container, with the right CA, is ready,
+and `pg_stat_ssl` shows its connections use TLS; `pg_hba.conf` refuses connections without TLS anyway.
+
+</details>

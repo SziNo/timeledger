@@ -15,12 +15,16 @@ spring:
       add-mappings: false
   jpa:
     open-in-view: false
+    hibernate:
+      # Hibernate never changes the schema: Flyway owns it (phase A2a). Written out, also because
+      # the default is decided by asking the pool for a connection, which waited for the
+      # connection timeout (3 s) on every start while the database was down.
+      ddl-auto: none
     properties:
       hibernate:
         # Hibernate does not read the database's metadata at start, so the process starts while
-        # the database is down. The dialect and the version are therefore given here.
+        # the database is down. The database and its version are therefore given here.
         boot.allow_jdbc_metadata_access: false
-        dialect: org.hibernate.dialect.PostgreSQLDialect
       jakarta.persistence.database-product-name: PostgreSQL
       jakarta.persistence.database-product-version: "18"
   flyway:

@@ -85,6 +85,9 @@ wait_ready() {
 }
 
 docker compose down -v >/dev/null 2>&1 || true
+# Keycloak's image is built from apps/api/dev/keycloak/Dockerfile (a pinned FROM line only); the
+# API's image is the one given above.
+docker compose build --quiet keycloak
 up=0
 docker compose up --no-build -d --quiet-pull || up=$?
 check "first up" 0 "$up"

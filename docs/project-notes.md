@@ -1102,11 +1102,12 @@ Decided during the phase, by best practice:
   would stop at the first step. The API does not wait for Keycloak (it starts without the provider, by design).
 - **The compose services are hardened** like the platform's pods: read-only root filesystem, only `/tmp` writable,
   `no-new-privileges`, all capabilities dropped, 768 MiB and half a CPU for the API.
-- **Dependabot also watches `compose.yaml`.** `KeycloakIT` and `TestDatabase` pin the same images; an update there is
-  copied in the same pull request (`apps/` cannot read a file outside it).
-
-### Deviations from the plan
-
+- **Dependabot also watches `compose.yaml`.** The Keycloak image is pinned in one place,
+  `apps/api/dev/keycloak/Dockerfile` (only a `FROM` line): `compose.yaml` builds the `keycloak` service from it and
+  `KeycloakIT` reads its `FROM` line, so one Dependabot update (docker, `/apps/api/dev/keycloak`) moves both. Changed
+  with the first Keycloak update (#9), which had bumped only `compose.yaml`. Rejected: `KeycloakIT` reading the root
+  `compose.yaml` (a file outside `apps/`, which the platform repository does not get). PostgreSQL is still pinned
+  twice (`compose.yaml` and `TestDatabase`).
 - `TenantContext.runAs` takes a `Work<X>` that may throw a checked exception (the filter chain throws `IOException`
   and `ServletException`), instead of a `Runnable`. The same rules hold.
 - `create-tenant` sets the tenant with `TenantAwareJpaTransactionManager.setTenant` on its owner connection, as

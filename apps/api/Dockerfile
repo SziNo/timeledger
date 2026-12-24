@@ -6,7 +6,7 @@
 # The measurements behind these choices are in docs/project-notes.md (phase A1b).
 
 # --- Build: compile and package (the tests run in CI's backend job, not here) -------------------
-FROM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:4b8048a40721206a8880e8cd3a6a699fb3d94be4afb5c8ff587bbd8b303149a1 AS build
+FROM eclipse-temurin:26.0.2.1_1-jdk-noble@sha256:9c0e8eddecccc0d5679b317b0c90fa7103ad25cae33df1c00280675eb681c7f8 AS build
 WORKDIR /build
 # mvnw needs unzip: without it, it downloads the .tar.gz, and the .zip's checksum fails.
 RUN apt-get update \
@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/root/.m2 ./mvnw --batch-mode --quiet -DskipTests 
 # --- A small Java runtime with only the modules the app uses ------------------------------------
 # The list comes from jdeps; the smoke test (TLS to PostgreSQL included) proves it is enough.
 # No jdk.localedata: the API formats with Locale.ROOT only (see apps/api/README.md).
-FROM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:4b8048a40721206a8880e8cd3a6a699fb3d94be4afb5c8ff587bbd8b303149a1 AS jre
+FROM eclipse-temurin:26.0.2.1_1-jdk-noble@sha256:9c0e8eddecccc0d5679b317b0c90fa7103ad25cae33df1c00280675eb681c7f8 AS jre
 RUN jlink \
       --add-modules java.base,java.compiler,java.desktop,java.instrument,java.naming,java.net.http,java.prefs,java.rmi,java.scripting,java.security.jgss,java.sql,jdk.jfr,jdk.management,jdk.unsupported \
       --strip-debug --no-man-pages --no-header-files \

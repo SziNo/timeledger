@@ -392,3 +392,50 @@ It reads the provider's keys again (that is how a key rotation arrives). Nimbus 
 API would never start.
 
 </details>
+
+## A4a: the admin's API
+
+1. An edit checks the client's version before the change, and JPA checks it again in the `UPDATE`. Why are both
+   needed?
+
+<details>
+<summary>Answer</summary>
+
+The first check catches an edit made on an old page: the row changed long ago, and JPA alone would compare the version
+it just read, which is current. The second catches two edits that read the same, current version at the same moment:
+both pass the first check, but only one `update ... where version = ?` finds its row. The test with ten parallel edits
+shows the second: without `@Version` all ten "won".
+
+</details>
+
+2. Why is another tenant's project a `404` and not a `403`?
+
+<details>
+<summary>Answer</summary>
+
+Row-level security hides the row, so for this tenant it does not exist. A `403` would tell the caller that the id
+exists somewhere, which is already a leak between tenants.
+
+</details>
+
+3. A manager who approves three people is demoted to member. What happens to those three people's weeks?
+
+<details>
+<summary>Answer</summary>
+
+Their approver is cleared (one audit row each), so their weeks go to the admins, as decided in A0. A plain member may
+not approve, and leaving the field would leave weeks nobody is allowed to decide. The manager's projects lose their
+lead in the same way.
+
+</details>
+
+4. Why is the audit log paged with `before=<id>` instead of `page=3`?
+
+<details>
+<summary>Answer</summary>
+
+New rows arrive at the top all the time. With an offset, a new row pushes everything down, and the next page repeats a
+row; a deep offset also makes the database read and skip all the rows before it. With `before`, a page always starts
+right after the last row seen, and every page costs the same.
+
+</details>

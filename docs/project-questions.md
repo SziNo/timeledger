@@ -731,3 +731,58 @@ With one worker the tests still depend on each other's order and data; it only s
 their own users they are really independent, so they can run in parallel and in any order.
 
 </details>
+
+## A8: the web edge and the security headers
+
+1. **For Szino, a decision:** autoCsp's loader is an inline script whose hash changes with every build, so on
+   CloudFront the response headers policy must change with every frontend deployment, in step with `index.html`.
+   Turning autoCsp off leaves no inline script at all: `script-src 'self'` alone, and one policy for every build.
+   Keep autoCsp (as asked for A8), or turn it off?
+
+<details>
+<summary>Answer</summary>
+
+Open: Szino decides. A8 keeps autoCsp and its hash, as asked; the deployment order is in "Before the platform".
+
+</details>
+
+2. Why is the Content Security Policy sent as a header and not left in autoCsp's `<meta>` tag?
+
+<details>
+<summary>Answer</summary>
+
+A `<meta>` policy cannot carry `frame-ancestors`, and HSTS and the other headers exist only as headers. With both, the
+browser would apply both policies; the generator removes the `<meta>` so there is one.
+
+</details>
+
+3. `style-src` allows `'unsafe-inline'`. Does that let an attacker run a script?
+
+<details>
+<summary>Answer</summary>
+
+No. `script-src` decides about scripts, and it allows only this origin and one hash. Inline CSS can change the look
+and, with attribute selectors, leak some page text; that is the risk accepted, measured against the alternatives
+(no nonce on a static site, hashes that change at run time).
+
+</details>
+
+4. Why does each browser test that changes data have its own demo user, when the database is fresh anyway?
+
+<details>
+<summary>Answer</summary>
+
+Fresh means fresh before the run, not between tests: the tests of one run share the database and run in parallel. Its
+own user keeps each change away from what the other tests read.
+
+</details>
+
+5. Why did the "approved" message vanish before A8, and why did no unit test see it?
+
+<details>
+<summary>Answer</summary>
+
+`/approvals` and `/approvals/:id` were two routes, so going back to the list built a new page, without the message.
+The unit tests create the page without the router; only the browser test made a real decision and went back.
+
+</details>

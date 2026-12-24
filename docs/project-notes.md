@@ -2112,3 +2112,202 @@ managers and members use; A7b holds the admin pages and the audit log. Each is o
   | the audit cursor not passed / the details as markup / the browser's clock | `audit-page.spec`    |
 
   One mutation did not compile at first (it used a pipe that was not imported); it was rewritten and then caught.
+
+## A8: the web edge, the security headers measured in a browser, browser tests on a fresh database
+
+### What was built
+
+- **`apps/frontend/security-headers.json`: the one place for the security headers.** Two outputs are made from it by
+  `scripts/security-headers.mjs` (5 tests, `npm run test:scripts`):
+  - `security-headers.conf`: the nginx lines of the local edge;
+  - `headers.json`: name and value of each header, for the CloudFront response headers policy of the platform phase.
+- **The local web edge:** `apps/frontend/Dockerfile` (the production build, then `nginxinc/nginx-unprivileged`, both
+  pinned by digest) and `edge/nginx.conf`. It serves the static files and sends `/api/` to the API, as CloudFront's
+  path routing will. In `compose.yaml` as `web` on `127.0.0.1:8000`, UID 10001, read-only root filesystem.
+- **Roboto from this origin** (`@fontsource/roboto` 5.3.1, latin 300/400/500) instead of Google Fonts; the unused
+  Material Symbols link is gone.
+- **The production build writes no inline style and only one inline script** (`inlineCritical: false`,
+  `fonts: false`).
+- **The demo realm** also allows the edge's origin (`http://localhost:8000`).
+- **Browser tests:**
+  - they run against the edge;
+  - each fails on any CSP violation (`e2e/fixtures.ts`);
+  - they run on a fresh database (`scripts/e2e.sh`, the same in CI);
+  - every data-changing test has its own demo user;
+  - two new tests: a real approval, and admin changes.
+- **A bug the new approval test found:** after a decision the "approved" message vanished at once. `/approvals` and
+  `/approvals/:id` are now one route (`approvalsMatcher`), so the page stays and keeps its message.
+- **CI:**
+  - the frontend job runs the generator on the build;
+  - `frontend-e2e` runs `scripts/e2e.sh`;
+  - `compose-check.sh` starts only the API's stack;
+  - Dependabot watches the edge's base images.
+
+### The headers, as the local edge sends them
+
+```text
+Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-<the loader of this build>'; style-src 'self'
+  'unsafe-inline'; style-src-attr 'none'; font-src 'self'; img-src 'self'; connect-src 'self' http://localhost:8180;
+  object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+Strict-Transport-Security: max-age=63072000; includeSubDomains
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+Permissions-Policy: accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), magnetometer=(),
+  microphone=(), midi=(), payment=(), publickey-credentials-get=(), usb=()
+```
+
+### Why: the decisions
+
+- **The headers come from the edge, not from a `<meta>` tag.** A policy in `<meta>` cannot carry `frame-ancestors`
+  (the browser ignores it there), and HSTS and the other headers exist only as headers. The generator removes autoCsp's
+  `<meta>` from `index.html`, so there is one policy, not two that the browser would combine.
+- **One file, two outputs.** Rejected: the headers written by hand into `nginx.conf` now and into Terraform later; two
+  copies drift apart, and the local measurement would no longer prove anything about production.
+- **`script-src 'self'` and the hash of autoCsp's loader.** The generator hashes every inline `<script>` of the built
+  `index.html` (the same SHA-256 autoCsp writes; checked: equal) and stops if it finds none. There is one inline
+  script: the loader. Beasties' critical CSS wrote a second, so `inlineCritical` is off.
+- **`style-src 'self' 'unsafe-inline'`: measured, not assumed.** With `style-src 'self'`, every browser test ran with
+  a stricter policy:
+  - 166 violations, all `style-src-elem`, all inline `<style>` elements, on every page;
+  - 28 different `<style>` elements, written at run time: 15 by Angular Material (128 kB), 2 by the CDK, 10 by our
+    components (11 kB) and one empty;
+  - without them the app works, but nothing is laid out: the menu, the tables and the buttons are plain browser
+    HTML, one under the other (seen on a screenshot of every page);
+  - `style-src-attr` had **no** violation: Angular sets styles through the CSSOM, which a policy does not block.
+    So `style-src-attr 'none'` is added: inline `style="..."` attributes stay blocked.
+
+  Rejected:
+  - **a nonce:** a new nonce per response, which a static S3 site behind CloudFront cannot give;
+  - **hashes of the `<style>` elements:** their text holds component ids made at run time, and which of them appear
+    depends on the page. Any one missed (a dialog, an error state) would break the look in production only;
+  - **our styles moved into the global stylesheet:** Material's 15 elements would stay.
+
+  The risk accepted: injected CSS can change the look and, with attribute selectors, leak some page text to an
+  allowed origin. It cannot run code: `script-src` stays strict. Angular escapes every value it puts into the page,
+  and the app writes no HTML of its own (the audit details are text, A7b).
+
+- **Fonts from this origin:** `font-src 'self'` is enough, and no visitor's IP address goes to a third party.
+- **`connect-src 'self'` and the identity provider's origin, from `config.json`.** The same file the app reads at
+  start, so the policy follows the environment. The generator refuses a non-HTTPS provider outside `localhost`.
+- **The rest:**
+  - `default-src 'self'`, `img-src 'self'`;
+  - `form-action 'self'` (the app posts no form; Keycloak's login form is on Keycloak's page, under Keycloak's
+    policy);
+  - `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`.
+- **The other headers:**
+  - **HSTS** for two years with `includeSubDomains`. It has no effect on `http://localhost` but is in the file. No
+    `preload`: it is hard to undo, so it is a decision for when the domain is known;
+  - **`no-referrer`:** nothing in the app needs a `Referer`;
+  - **`Permissions-Policy`** denies the powerful features, none of which the app uses;
+  - **no `X-Frame-Options`:** `frame-ancestors` replaces it in current browsers.
+- **The same headers on `/api/` answers.** The edge hides the API's own copies (Spring Security sends some), so each
+  header appears once.
+- **Violations collected in every page the test opens,** across navigations and on Keycloak's pages too
+  (`exposeBinding` and an init script). A test with any violation fails. Keycloak's pages had none.
+- **A fresh database for every run: `scripts/e2e.sh`, used by CI as well.**
+  - Rejected: a Playwright global setup calling Docker. The tests run inside Playwright's image, without Docker, and
+    nothing in `apps/` may use `compose.yaml`.
+  - The script pins the Playwright image by digest. It stops if the image's version is not `@playwright/test`'s, so a
+    Dependabot update of the package shows the image needs the same update.
+- **Each data-changing test has its own demo user (Szino's decision), not `workers: 1`.** Locally they ran with 6
+  workers:
+
+  | Test                                    | User                         | Changes                        |
+  | --------------------------------------- | ---------------------------- | ------------------------------ |
+  | the week: add and delete an entry       | Kata Yarrowdale (Lindqvale)  | her own week                   |
+  | a real approval                         | Tilda Umberlee (Lindqvale)   | Cili Thornaby's week           |
+  | admin changes: settings, project, audit | Felix Ashcombe (Brackenmoor) | a tenant no other test uses    |
+  | sign-in, reports, approvals, admin      | Cili, Zoltan, Rita           | nothing (read only, may share) |
+  - Tilda approves only Cili Thornaby's week. An admin may decide on any week but their own, so Tilda's list also
+    shows Rita's members' weeks; the approvals read test uses those, and they must stay.
+  - The admin changes run in another tenant: the time zone and rounding of Lindqvale are read by every other test.
+
+### Deviations from the plan
+
+- **The autoCsp hash changes with every build** (the loader names `main-<hash>.js`). On CloudFront the policy must
+  then change with each frontend deployment (see "Before the platform"). The alternative is a question for Szino
+  (`project-questions.md`, A8): turn autoCsp off; with no inline script left, `script-src 'self'` alone is enough.
+- The Material Symbols font was linked but never used: removed rather than self-hosted.
+- `compose-check.sh` now starts only the API's stack; the edge is checked by the browser tests.
+
+### "Before the platform" additions (CloudFront)
+
+- **The response headers policy** is made from `headers.json` of the build being deployed, with "override origin" on,
+  attached to both behaviours (S3 and `/api/*`).
+- **The script hash changes per build** (while autoCsp is on): the policy and `index.html` must change together. A new
+  `index.html` under the old policy does not start. Order: publish the policy with both hashes (old and new), then the
+  files, then remove the old hash.
+- **Cognito has two origins:** the issuer (`https://cognito-idp.<region>.amazonaws.com`) and the hosted UI domain,
+  where the token endpoint is. `connect-src` needs both; today the generator adds only the issuer's. Add the second
+  from `config.json` or from the provider's discovery document.
+- **Caching:** `index.html` and `config.json` with `no-cache`; the hashed files may be cached for long.
+- **Unknown paths get `index.html`** (the app's routes), but never under `/api/`.
+- **HSTS `preload`:** decide when the domain is known.
+
+### Results
+
+- Seen failing: each stricter policy below was built into the edge, and the browser tests ran on a fresh database. The
+  tests failed every time, and the violations named exactly the directive:
+
+  | Mutation                              | Violations                                            |
+  | ------------------------------------- | ----------------------------------------------------- |
+  | `style-src` without `'unsafe-inline'` | `style-src-elem`                                      |
+  | `font-src 'none'`                     | `font-src`                                            |
+  | `connect-src` without the provider    | `connect-src`                                         |
+  | `img-src 'none'`                      | `img-src`                                             |
+  | (not a policy) two approvals routes   | none: the approval test fails on the vanished message |
+
+- The exit codes of every check are in the pull request.
+
+### The code, with its comments
+
+`scripts/security-headers.mjs`, the heart of it:
+
+```js
+/** The SHA-256 source expressions of the inline scripts (a script with src= is not inline). */
+export function inlineScriptHashes(html) {
+  const hashes = [];
+  for (const [, attributes = "", body] of html.matchAll(INLINE_SCRIPT)) {
+    if (/\ssrc\s*=/i.test(attributes)) {
+      continue;
+    }
+    hashes.push(
+      `'sha256-${createHash("sha256").update(body, "utf8").digest("base64")}'`,
+    );
+  }
+  return hashes;
+}
+```
+
+`e2e/fixtures.ts`: every test fails on a violation.
+
+```ts
+await page.exposeBinding(
+  "__reportViolation",
+  (_source, violation: Violation) => {
+    violations.push(violation);
+  },
+);
+await page.addInitScript(() => {
+  document.addEventListener("securitypolicyviolation", (event) => {
+    /* report it */
+  });
+});
+await use(violations);
+expect(violations, "Content Security Policy violations").toEqual([]);
+```
+
+`app.routes.ts`: the list and one week are one route, so the page and its message survive a decision.
+
+```ts
+export function approvalsMatcher(
+  segments: UrlSegment[],
+): UrlMatchResult | null {
+  if (segments[0]?.path !== "approvals" || segments.length > 2) {
+    return null;
+  }
+  return segments.length === 2
+    ? { consumed: segments, posParams: { id: segments[1] } }
+    : { consumed: segments };
+}
+```

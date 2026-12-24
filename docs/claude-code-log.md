@@ -262,3 +262,18 @@ wrong.
   one demo user per data-changing test (not `workers: 1`).
 - **Left out on purpose:** a browser test that changes admin data. The tenant settings are shared by every test, so
   it waits for the fresh database of A8.
+
+## A8: the web edge, the headers, the browser tests
+
+- **Done alone:** the headers file and its generator, the edge, the violation check, the fresh-database script, the
+  new tests, the CI changes.
+- **Measured before deciding:** `style-src` without `'unsafe-inline'` (166 violations, 28 style elements, the page
+  without layout), then the narrower `style-src-attr 'none'`.
+- **Went wrong, then fixed:**
+  - the first run used the old edge image: compose does not rebuild an image that exists, so `scripts/e2e.sh` now
+    builds the edge each time;
+  - I first counted Tilda's pending weeks by her approver role only, but an admin sees every week but their own: the
+    test now picks Cili Thornaby's week by name;
+  - a locator matched both a form and its field.
+- **Found:** the "approved" message of the approvals page vanished at once (two routes). Fixed with one route.
+- **Asked, not decided:** whether to keep autoCsp, whose hash changes with every build.

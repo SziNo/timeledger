@@ -7,7 +7,13 @@ Angular 22 (standalone components, signals, zoneless), Angular Material, strict 
 ## Run locally
 
 ```bash
-docker compose up --build   # in the repository root: PostgreSQL, Keycloak, the API
+docker compose up --build   # in the repository root: PostgreSQL, Keycloak, the API, the web edge
+```
+
+Then open <http://localhost:8000>: the production build behind the local web edge (nginx), with the real security
+headers, the way CloudFront will serve it. To work on the code with live reload:
+
+```bash
 npm ci                      # here, Node from .nvmrc
 npm start                   # http://localhost:4200, /api goes to localhost:8080 (proxy.conf.json)
 ```
@@ -22,23 +28,33 @@ only warns and installs anyway. The same holds for `tools/openapi`.
 
 ## Commands
 
-| Command             | What                                                                            |
-| ------------------- | ------------------------------------------------------------------------------- |
-| `npm run lint`      | ESLint (angular-eslint, typescript-eslint)                                      |
-| `npm run typecheck` | the app, the unit tests and the browser tests                                   |
-| `npm test`          | unit tests (Vitest)                                                             |
-| `npm run e2e`       | browser tests (Playwright) against the local stack: `docker compose up --build` |
-| `npm run api:types` | regenerate `src/app/api/schema.d.ts` from `apps/api/openapi.json`               |
-| `npm run api:check` | the drift check: fails if the committed types are out of date                   |
-| `npx ng build`      | the production build in `dist/timeledger/browser`                               |
+| Command                | What                                                              |
+| ---------------------- | ----------------------------------------------------------------- |
+| `npm run lint`         | ESLint (angular-eslint, typescript-eslint)                        |
+| `npm run typecheck`    | the app, the unit tests and the browser tests                     |
+| `npm test`             | unit tests (Vitest)                                               |
+| `npm run e2e`          | browser tests (Playwright) against a running stack; see below     |
+| `npm run test:scripts` | the tests of `scripts/security-headers.mjs`                       |
+| `npm run api:types`    | regenerate `src/app/api/schema.d.ts` from `apps/api/openapi.json` |
+| `npm run api:check`    | the drift check: fails if the committed types are out of date     |
+| `npx ng build`         | the production build in `dist/timeledger/browser`                 |
 
-Browser tests on a machine without Chromium's system libraries (for example WSL): run them in Playwright's image,
-with the same version as `@playwright/test`:
+## Browser tests
 
-```bash
-docker run --rm --network host -v "$PWD/../..:/repo" -w /repo/apps/frontend --user "$(id -u):$(id -g)" \
-  -e HOME=/tmp mcr.microsoft.com/playwright:v1.66.1-noble npx playwright test
-```
+Run them with `scripts/e2e.sh` in the repository root, the same as CI. It removes the stack with its data, builds the
+web edge, starts everything with the demo data, runs the tests in Playwright's image (the browser and its libraries,
+pinned), and removes the stack again. So every run starts from the same data, and a test may change it:
+
+- a test that changes data signs in as a demo user of its own (`e2e/demo.ts`), so the tests run in parallel and in
+  any order;
+- every test fails on any Content Security Policy violation of any page it opened (`e2e/fixtures.ts`).
+
+## Security headers
+
+`security-headers.json` is the one place for them. `scripts/security-headers.mjs` fills in the hashes of the build's
+inline scripts and the identity provider (from `config.json`), and writes the nginx lines of the local edge
+(`Dockerfile`, `edge/nginx.conf`); on AWS, the CloudFront response headers policy is made from the same output.
+Why each header is what it is: `docs/project-notes.md`, A8.
 
 ## Configuration
 

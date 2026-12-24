@@ -11,7 +11,9 @@
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.spec.json --noEmit && tsc -p e2e/tsconfig.json",
     "e2e": "playwright test",
     "api:types": "npm run --prefix tools/openapi generate",
-    "api:check": "npm run --prefix tools/openapi check"
+    "api:check": "npm run --prefix tools/openapi check",
+    "test:scripts": "node --test scripts/*.test.mjs",
+    "test:build": "node --test scripts/built-index.check.mjs"
   },
   "private": true,
   "packageManager": "npm@11.19.1",
@@ -24,6 +26,7 @@
     "@angular/material": "22.3.5",
     "@angular/platform-browser": "22.3.4",
     "@angular/router": "22.3.4",
+    "@fontsource/roboto": "5.3.1",
     "angular-auth-oidc-client": "22.0.4",
     "rxjs": "7.8.2",
     "tslib": "2.9.1"

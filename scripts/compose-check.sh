@@ -86,10 +86,11 @@ wait_ready() {
 
 docker compose down -v >/dev/null 2>&1 || true
 # Keycloak's image is built from apps/api/dev/keycloak/Dockerfile (a pinned FROM line only); the
-# API's image is the one given above.
+# API's image is the one given above. The web edge is left out: this checks the API's stack, and
+# the browser tests (scripts/e2e.sh) check the edge.
 docker compose build --quiet keycloak
 up=0
-docker compose up --no-build -d --quiet-pull || up=$?
+docker compose up --no-build -d --quiet-pull api keycloak || up=$?
 check "first up" 0 "$up"
 for step in db-bootstrap migrate seed; do
   check "$step finished" "exited 0" \
@@ -108,7 +109,7 @@ check "/api/me knows the user" "$user" \
 check "/api/me without a token" 401 "$(curl -s -o /dev/null -w '%{http_code}' "$api/api/me")"
 
 up=0
-docker compose up --no-build -d --quiet-pull || up=$?
+docker compose up --no-build -d --quiet-pull api keycloak || up=$?
 check "second up" 0 "$up"
 check "the second bootstrap is skipped" 1 \
   "$(docker compose logs db-bootstrap 2>/dev/null | grep -c 'already done' || true)"

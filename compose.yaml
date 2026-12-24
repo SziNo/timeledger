@@ -1,6 +1,7 @@
-# Timeledger on one machine: PostgreSQL, Keycloak with the demo realm, and the API with the demo data.
+# Timeledger on one machine: PostgreSQL, Keycloak with the demo realm, the API with the demo data, and the
+# web edge (the production frontend behind nginx, as CloudFront will serve it).
 #
-#   docker compose up --build        then sign in at http://localhost:8180 with a demo user (password "demo")
+#   docker compose up --build        then open http://localhost:8000 and sign in with a demo user (password "demo")
 #   docker compose down -v           removes the data too
 #
 # LOCAL ONLY. Every password in this file is a well-known demo value, and every port is bound to 127.0.0.1.
@@ -8,6 +9,7 @@
 #
 # Order: postgres (healthy) -> db-bootstrap -> migrate -> seed -> api, each step only after the one before
 # finished with exit code 0. Keycloak starts on its own: the API does not wait for it (see the A3 notes).
+# The web edge starts with the API: nginx finds it by name when the first /api/ request comes.
 
 name: timeledger
 
@@ -113,6 +115,22 @@ services:
     mem_limit: 768m
     cpus: 0.5
     stop_grace_period: 30s
+
+  web:
+    image: timeledger-web:local
+    build: apps/frontend
+    <<: *hardened
+    depends_on:
+      - api
+    ports:
+      - 127.0.0.1:8000:8000
+    healthcheck:
+      test: [CMD, wget, --quiet, --spider, http://127.0.0.1:8000/config.json]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    mem_limit: 64m
+    cpus: 0.25
 
   keycloak:
     # The image is pinned (tag + digest) in apps/api/dev/keycloak/Dockerfile, the one place that

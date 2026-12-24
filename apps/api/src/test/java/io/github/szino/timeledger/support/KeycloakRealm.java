@@ -24,7 +24,15 @@ public final class KeycloakRealm {
   public static final String REALM = "timeledger";
   public static final String CLIENT = "timeledger-web";
   public static final String PASSWORD = "demo";
+
+  /** The development server (ng serve). */
   public static final String WEB_ORIGIN = "http://localhost:4200";
+
+  /**
+   * The local edge: the production build behind the reverse proxy of compose.yaml, as CloudFront
+   * will serve it.
+   */
+  public static final String EDGE_ORIGIN = "http://localhost:8000";
 
   static final JsonMapper JSON =
       JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build();
@@ -75,12 +83,16 @@ public final class KeycloakRealm {
     client.put("directAccessGrantsEnabled", false);
     client.put("serviceAccountsEnabled", false);
     client.put("frontchannelLogout", true);
-    client.put("redirectUris", List.of(WEB_ORIGIN + "/*"));
-    client.put("webOrigins", List.of(WEB_ORIGIN));
+    client.put("redirectUris", List.of(WEB_ORIGIN + "/*", EDGE_ORIGIN + "/*"));
+    client.put("webOrigins", List.of(WEB_ORIGIN, EDGE_ORIGIN));
     client.put(
         "attributes",
         ordered(
-            "pkce.code.challenge.method", "S256", "post.logout.redirect.uris", WEB_ORIGIN + "/*"));
+            "pkce.code.challenge.method",
+            "S256",
+            // Keycloak separates several URIs with "##".
+            "post.logout.redirect.uris",
+            WEB_ORIGIN + "/*##" + EDGE_ORIGIN + "/*"));
     client.put(
         "protocolMappers",
         List.of(

@@ -110,10 +110,15 @@ jobs:
         run: npm run api:check
       - name: Production build
         run: npx ng build
-      # autoCsp writes a Content-Security-Policy with the hashes of the inline scripts (A8 measures
-      # the rest in a browser).
-      - name: The build has its CSP
-        run: grep -q 'http-equiv="Content-Security-Policy"' dist/timeledger/browser/index.html
+      # script-src is 'self' only: an inline script in the build must fail here, not in production.
+      - name: The build has no inline script
+        run: npm run test:build
+      # The security headers come from security-headers.json (A8); the browser tests measure them.
+      - name: Security headers
+        run: >-
+          npm run test:scripts
+          && mkdir -p dist/edge
+          && node scripts/security-headers.mjs dist/timeledger/browser dist/edge
 
   frontend-e2e:
     name: frontend-e2e
@@ -128,9 +133,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: apps/frontend/.nvmrc
+      # The browser comes in the Playwright image (scripts/e2e.sh), so only the packages here.
       - name: Install
         working-directory: apps/frontend
-        run: npm ci && npx playwright install --with-deps chromium
+        run: npm ci
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/wrapper
@@ -144,15 +150,10 @@ jobs:
           docker buildx build --load
           --build-context "mvnw-dists=$HOME/.m2/wrapper/dists"
           --tag timeledger-api:local apps/api
-      # The whole local stack: the week test needs the API with the demo data.
-      - name: Start the local stack
-        run: docker compose up --detach --wait
+      # On a fresh database, through the web edge with the real security headers; the script
+      # builds the edge, starts and stops the stack (A8).
       - name: Browser tests
-        working-directory: apps/frontend
-        run: npm run e2e
-      - name: Stop the local stack
-        if: always()
-        run: docker compose down --volumes
+        run: scripts/e2e.sh
 
   lint:
     name: lint

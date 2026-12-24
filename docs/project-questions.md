@@ -731,3 +731,61 @@ With one worker the tests still depend on each other's order and data; it only s
 their own users they are really independent, so they can run in parallel and in any order.
 
 </details>
+
+## A8: the web edge and the security headers
+
+1. autoCsp's loader is an inline script whose hash changes with every build. Keep autoCsp, or turn it off?
+
+<details>
+<summary>Answer</summary>
+
+**Off (Szino's decision).** With autoCsp off no inline script is left, `script-src 'self'` is just as strict, and the
+policy is the same for every build. There is no CloudFront deployment that must change the policy and the files in a
+careful order. The condition: a test fails if the built `index.html` has an inline `<script>`, so a later one fails in
+CI, not in production.
+
+**The trap:** autoCsp was asked for in the plan, as the way to a strict `script-src`. The measurement showed that here,
+where the headers are ours, it is not needed, and that it would make every build need a new policy.
+
+</details>
+
+2. Why is the Content Security Policy sent as a header and not as a `<meta>` tag in `index.html`?
+
+<details>
+<summary>Answer</summary>
+
+A `<meta>` policy cannot carry `frame-ancestors`, and HSTS and the other headers exist only as headers. With both, the
+browser would apply both policies; so there is only the header.
+
+</details>
+
+3. `style-src` allows `'unsafe-inline'`. Does that let an attacker run a script?
+
+<details>
+<summary>Answer</summary>
+
+No. `script-src` decides about scripts, and it allows only files from this origin. Inline CSS can change the look
+and, with attribute selectors, leak some page text; that is the risk accepted, measured against the alternatives
+(no nonce on a static site, hashes that change at run time).
+
+</details>
+
+4. Why does each browser test that changes data have its own demo user, when the database is fresh anyway?
+
+<details>
+<summary>Answer</summary>
+
+Fresh means fresh before the run, not between tests: the tests of one run share the database and run in parallel. Its
+own user keeps each change away from what the other tests read.
+
+</details>
+
+5. Why did the "approved" message vanish before A8, and why did no unit test see it?
+
+<details>
+<summary>Answer</summary>
+
+`/approvals` and `/approvals/:id` were two routes, so going back to the list built a new page, without the message.
+The unit tests create the page without the router; only the browser test made a real decision and went back.
+
+</details>

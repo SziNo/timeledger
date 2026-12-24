@@ -1,0 +1,29 @@
+# Claude Code log
+
+A short, honest log of the work: what Claude Code did alone, where it was unsure, what Szino corrected, and what went
+wrong.
+
+## Before A0: going through the brief
+
+- **Done alone:** checked the brief's versions on the web (Spring Boot 4.2, PostgreSQL 19, Angular 22) and proposed the
+  answers to section 8. Found gaps in the brief: who approves a week spanning several leads' projects, the sole
+  admin's week, changing the first day of the week after weeks were submitted, the members and settings backend
+  missing from the phases, the OpenAPI drift check coming after the frontend needed it.
+- **Unsure:** whether 24 December is a Hungarian public holiday (the sources disagree; it is a day off in the generator
+  as a demo simplification); whether Cognito rotates refresh tokens (on the "Before the platform" list).
+- **Szino corrected or added:**
+  - the empty-string trap of `current_setting` after a reset, so the policies use `NULLIF(..., '')`;
+  - "Northwind", which Claude Code proposed as a company name, is Microsoft's sample database: replaced by invented
+    names;
+  - the `tenant_id` attribute in Keycloak must be editable only by an admin;
+  - the CSV escape must not touch numbers and dates;
+  - the locking for the 24-hour limit, `TRUNCATE` in the audit grants test, the ruleset already in A0.
+- **Claude Code corrected Szino once:** an identity column does not need `USAGE` on its sequence (tested on
+  PostgreSQL 18).
+
+## A0: the repository
+
+- **Done alone:** the empty first commit on `main` so that A0 itself is a pull request; the content of `CLAUDE.md`,
+  the README skeleton and these docs.
+- **Went wrong:** the brief did not pass `prettier --check` (one table row had extra padding), on top of the known PKCE
+  line. Found before the first commit of the docs; fixed in its own commit, with Szino's OK.

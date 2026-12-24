@@ -22,9 +22,10 @@ A9. Each item says where it came from; the reasons are in `docs/project-notes.md
   limit**. The highest working set under load with the real endpoints was 288 MiB (A9; A1b, with `/api/version` only: 199 MiB), 38 % of the limit: it stays at 768 MiB.
 - **Security context:** `runAsUser: 10001`, `runAsNonRoot: true`, `readOnlyRootFilesystem: true`,
   `allowPrivilegeEscalation: false`, `capabilities: drop: [ALL]`; `/tmp` as an `emptyDir` (A1b).
-- **Probes (A1b):** `startupProbe` on `/healthz`, port 8081, `periodSeconds: 2`, `failureThreshold: 15` (30 s; the
-  worst start at 0.5 CPU was 13.7 s); then liveness on `/healthz` and readiness on `/readyz`. Measure the start again
-  on a real node and adjust.
+- **Probes (A1b, sized again after A9):** `startupProbe` on `/healthz`, port 8081, `periodSeconds: 2`,
+  `failureThreshold: 20` (40 s: twice the worst start at 0.5 CPU, 18.0 s of seven runs; median 14.9 s. A1b measured
+  13.7 s, before the identity provider and the rest of the app); then liveness on `/healthz` and readiness on
+  `/readyz`. Measure the start again on a real node and adjust.
 - **The cold start (A8, A9):** a new JVM answers its first requests slowly. After a restart with half a CPU,
   six signed-in requests at once took 1.0–1.1 s (A9); on a fresh stack, with six browsers signing in at the same time,
   up to 5.4 s (A8). Under steady load the second 90 s served about 1.6 times as many requests as the first 90 s: the
@@ -56,8 +57,9 @@ A9. Each item says where it came from; the reasons are in `docs/project-notes.md
 
 ## The database (RDS)
 
-- **PostgreSQL 18.** PostgreSQL 19 came out in November 2026: check whether RDS offers it, then move the tests
-  (`TestDatabase`) and `apps/compose.yaml` together (A0).
+- **PostgreSQL 18.** PostgreSQL 19 came out in November 2026: check whether RDS offers it, then change the one pin in
+  `apps/compose.yaml`: the tests, the smoke test and the measurements read it from there (A0, one pin since the last
+  app pull request).
 - **`api/db/bootstrap.sql` once,** with the RDS master user, as a Terraform step or a one-off job: the two roles and
   the schema. The owner role's password goes only to the `migrate` job, the app role's only to the API (A2a).
 - **`migrate` runs as a Job** (or an Argo CD PreSync hook) before the new pods, beside the old ones; migrations never

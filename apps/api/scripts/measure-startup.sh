@@ -12,7 +12,10 @@
 # under load (ApacheBench, 30 s): the memory working set right after the start, and the highest
 # value under load, read from the container's cgroup (Linux with cgroup v2 only).
 #
-# Needs: docker, curl. Nothing outside apps/api is used.
+# The identity provider is not needed for a start (its keys are read at the first token), so its
+# settings are invented example.com values; they are required since A3.
+#
+# Needs: docker, curl. Nothing outside apps/ is used.
 set -euo pipefail
 
 image=${1:?usage: measure-startup.sh <image> [cpus] [memory] [runs]}
@@ -21,7 +24,12 @@ memory=${3:-768m}
 runs=${4:-5}
 without_database=${5:-}
 
-postgres_image="postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579"
+# The PostgreSQL image of the local stack (apps/compose.yaml), the one place where it is pinned.
+postgres_image=$(sed -n 's/^ *image: *\(postgres[:@][^ ]*\) *$/\1/p' "$(dirname "$0")/../../compose.yaml" | sort -u)
+if [[ ! "$postgres_image" =~ ^postgres:[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
+  echo "apps/compose.yaml must name exactly one PostgreSQL image, pinned by digest: $postgres_image" >&2
+  exit 1
+fi
 ab_image="httpd:2.4@sha256:1d8c9f08f254f0c26dd44956602919754ee47cc82290f6ab57ea8b89ee9490fc"
 
 suffix="$$"
@@ -56,6 +64,9 @@ start_app() {
     -e TIMELEDGER_DB_HOST="$db_host" -e TIMELEDGER_DB_NAME=postgres \
     -e TIMELEDGER_DB_USER=postgres -e TIMELEDGER_DB_PASSWORD=measure \
     -e TIMELEDGER_DB_SSLMODE=disable \
+    -e TIMELEDGER_AUTH_ISSUER=https://idp.example.com/realms/measure \
+    -e TIMELEDGER_AUTH_JWKS_URI=https://idp.example.com/realms/measure/certs \
+    -e TIMELEDGER_AUTH_CLIENT_ID=measure \
     "$image" >/dev/null
 }
 

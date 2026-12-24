@@ -89,3 +89,8 @@ Standing rules for every session. The full brief is `docs/project-brief.md`; the
   (`migrate` runs beside the old pods; the frontend and backend deploy separately).
 - Nothing in `apps/` depends on a file outside it: the platform repository takes over `apps/` alone (`git archive`).
   The local stack is `apps/compose.yaml`, its scripts are in `apps/scripts/`; CI checks the rule.
+
+## This repository is closed
+
+The app is complete. Further work happens in the `timeledger-cloud-native` repository; a change to the app is made here
+and taken over from here with `git archive` of `apps/`.

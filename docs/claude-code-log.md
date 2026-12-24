@@ -301,3 +301,16 @@ wrong.
   - the first backend run of the checks failed with "java: command not found": the `CLAUDE.md` line set `JAVA_HOME`
     and used it in the same `export`, where it is still empty. It is now two statements;
   - then Spotless refused a comment line I had made too long while moving the paths; `spotless:apply`, then green.
+
+## After A9: one PostgreSQL pin
+
+- **Done alone:** `TestDatabase` and the two scripts read the image from `apps/compose.yaml`.
+- **Beyond the request, said in the pull request:** the smoke test and `measure-startup.sh` had their own copies,
+  which Dependabot never updated; they read the compose file too.
+- **Corrected before running:** my first pattern matched only pinned image lines, so an unpinned one would have been
+  ignored. It now finds every PostgreSQL image line and requires each to be pinned.
+- **Found by running it:** `measure-startup.sh` had not worked since A3 (the identity provider's settings became
+  required), and no check ran it. Fixed. The measured start (18.0 s worst at 0.5 CPU) made the `startupProbe` on the
+  platform list grow to 40 s.
+- **Went wrong:** one browser run failed (an empty "Add a person" list). I had already deleted `test-results/` with its
+  trace, so the cause is unknown. Two reruns passed. Written down, not fixed.

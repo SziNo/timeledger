@@ -300,8 +300,9 @@ Maven comes through the wrapper.
 ./mvnw test            # unit tests only (*Test), no Docker needed
 ```
 
-- Unit tests are `*Test`; integration tests are `*IT` and run against PostgreSQL 18.7 in Testcontainers (pinned by
-  digest in `src/test/java/.../support/TestDatabase.java`).
+- Unit tests are `*Test`; integration tests are `*IT` and run against PostgreSQL in Testcontainers: the image that
+  `../compose.yaml` pins (tag and digest), read by `src/test/java/.../support/TestDatabase.java`. The smoke test and
+  `scripts/measure-startup.sh` read it there too, so one Dependabot update moves them all.
 - The integration tests use real HTTP on the real ports, through the real filters.
 - The tenant isolation tests (`RowLevelSecurityIT`, plain JDBC, and `TenantTransactionIT`, the real application
   context) run on a database set up like the platform's: `db/bootstrap.sql`, then the migrations as the owner role.
@@ -330,7 +331,7 @@ docker compose up --build    # PostgreSQL, Keycloak, bootstrap -> migrate -> see
 Without compose, by hand:
 
 ```bash
-docker run -d --name timeledger-db -e POSTGRES_PASSWORD=dev -p 5432:5432 postgres:18.7
+docker run -d --name timeledger-db -e POSTGRES_PASSWORD=dev -p 5432:5432 postgres:18   # the exact image: ../compose.yaml
 docker cp db/bootstrap.sql timeledger-db:/tmp/bootstrap.sql
 docker exec -e TIMELEDGER_DB_USER=timeledger_app -e TIMELEDGER_DB_PASSWORD=dev-app \
   -e TIMELEDGER_DB_OWNER_USER=timeledger_owner -e TIMELEDGER_DB_OWNER_PASSWORD=dev-owner \

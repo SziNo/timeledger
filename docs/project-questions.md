@@ -224,3 +224,63 @@ becomes ready (`/readyz` 503), because the TLS handshake is refused. The first c
 and `pg_stat_ssl` shows its connections use TLS; `pg_hba.conf` refuses connections without TLS anyway.
 
 </details>
+
+## A2a: the data model and tenant isolation
+
+1. The owner role owns the tables. Why does it still see no row without `app.tenant_id`, and what does that mean for
+   a future data migration?
+
+<details>
+<summary>Answer</summary>
+
+`FORCE ROW LEVEL SECURITY` makes the policies bind the table's owner too (without it, an owner skips them). So a
+Flyway file with `UPDATE time_entries SET ...` would change 0 rows, without an error: a test shows it. **The trap:** a
+"successful" data migration that did nothing. The rule: data migrations run per tenant through `TenantContext.runAs`,
+or, only when needed, with an explicit owner policy in its own reviewed pull request.
+
+</details>
+
+2. Every foreign key includes `tenant_id`, for example `(tenant_id, project_id) REFERENCES projects (tenant_id, id)`.
+   Row-level security already stops cross-tenant writes. What does this add?
+
+<details>
+<summary>Answer</summary>
+
+It holds where row-level security does not: for a superuser such as the RDS master user, or for a policy written
+wrong in a later migration. The test uses the administrator (a superuser), for whom no policy applies, and the foreign
+key still refuses an entry of tenant A on tenant B's project.
+
+</details>
+
+3. Why does `TenantContext.runAs` throw when it is called inside a running transaction?
+
+<details>
+<summary>Answer</summary>
+
+The database learns the tenant once, when the transaction begins. A `runAs(B)` inside a transaction begun for A would
+make the Java code believe it works for B while PostgreSQL still filters for A: B's code would read A's rows. Refusing
+it makes the mistake visible at once.
+
+</details>
+
+4. The bootstrap revokes `ALL ON SCHEMA public FROM PUBLIC`. Since PostgreSQL 15 nobody may `CREATE` in `public` by
+   default anyway. What else does the revoke take away, and how does the test prove it?
+
+<details>
+<summary>Answer</summary>
+
+`USAGE`: without it, no object in `public` can be used at all, even one granted to everyone. The first test missed
+this, because a table without a grant gives the same error code (42501). The test now grants `SELECT` on a table in
+`public` to `PUBLIC` and expects "permission denied for schema public".
+
+</details>
+
+5. Why may the app role `DELETE` from `project_members`, but not from `members` or `projects`?
+
+<details>
+<summary>Answer</summary>
+
+A time entry points to the project and the member directly, not to the assignment, so removing an assignment loses no
+history. A member or a project is part of the history itself: they are deactivated or archived instead.
+
+</details>

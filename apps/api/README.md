@@ -7,12 +7,14 @@ copied into the platform repository without changes.
 
 The first argument decides what the process does (one image, several commands):
 
-| Command         | What                                      | Since |
-| --------------- | ----------------------------------------- | ----- |
-| `api` (default) | the web application                       | A1a   |
-| anything else   | prints the usage and exits with code `64` | A1a   |
+| Command         | What                                                                       | Since |
+| --------------- | -------------------------------------------------------------------------- | ----- |
+| `api` (default) | the web application                                                        | A1a   |
+| `migrate`       | applies the database migrations as the owner role, then exits (`0` or `1`) | A2a   |
+| anything else   | prints the usage and exits with code `64`                                  | A1a   |
 
-The operator commands (`migrate`, `create-tenant`, `add-member`, `seed-demo`) arrive in later phases.
+The other operator commands (`create-tenant`, `add-member`, `seed-demo`) arrive in later phases. Migrations never run
+when the API starts.
 
 ## Ports and endpoints
 
@@ -44,7 +46,19 @@ Only environment variables. A missing or invalid value stops the start with a me
 | `TIMELEDGER_DB_PASSWORD`     | yes      |                                           | its password                                                     |
 | `TIMELEDGER_DB_SSLMODE`      | no       | `verify-full`                             | `disable`, `require`, `verify-ca`, `verify-full`, ...            |
 | `TIMELEDGER_DB_SSLROOTCERT`  | no       | (the driver's default)                    | path of the CA bundle, for example the RDS bundle                |
+| `TIMELEDGER_DB_POOLSIZE`     | no       | `10`                                      | connections per process (1-100)                                  |
 | `TIMELEDGER_TRUSTED_PROXIES` | no       | private and loopback ranges (IPv4 + IPv6) | CIDR ranges whose `X-Forwarded-For` is believed, comma separated |
+
+`migrate` reads the same `TIMELEDGER_DB_HOST`, `_PORT`, `_NAME`, `_SSLMODE` and `_SSLROOTCERT`, plus:
+
+| Variable                       | Required | What                                                                               |
+| ------------------------------ | -------- | ---------------------------------------------------------------------------------- |
+| `TIMELEDGER_DB_USER`           | yes      | the app's role, to which the migrations grant their rights (a lower-case SQL name) |
+| `TIMELEDGER_DB_OWNER_USER`     | yes      | the owner role, which runs the migrations                                          |
+| `TIMELEDGER_DB_OWNER_PASSWORD` | yes      | its password                                                                       |
+
+`migrate` never needs `TIMELEDGER_DB_PASSWORD`, and `api` never needs the owner's settings: give each process only its
+own.
 
 Example of the error when settings are missing:
 
@@ -55,6 +69,30 @@ The configuration is not valid:
   TIMELEDGER_DB_PASSWORD: must not be blank
   TIMELEDGER_DB_USER: must not be blank
 ```
+
+## The database
+
+PostgreSQL 18, schema `timeledger`, two roles. Details and the reasons: `docs/project-notes.md`, phase A2a.
+
+1. **Once per database**, an administrator of the server (the RDS master user) runs `db/bootstrap.sql` with `psql`.
+   It creates the owner role and the app role, the `timeledger` schema (owned by the owner), sets both roles'
+   `search_path`, and closes the `public` schema and temporary tables. The names and passwords come from the
+   environment, not from the command line:
+
+   ```bash
+   TIMELEDGER_DB_USER=timeledger_app TIMELEDGER_DB_PASSWORD=... \
+   TIMELEDGER_DB_OWNER_USER=timeledger_owner TIMELEDGER_DB_OWNER_PASSWORD=... \
+   psql -v ON_ERROR_STOP=1 -h <host> -U <admin> -d <database> -f db/bootstrap.sql
+   ```
+
+2. **On every release**, `migrate` (the same image) applies `src/main/resources/db/migration` as the owner role.
+   Several copies at once are safe (Flyway's advisory lock). Migrations are expand/contract: the old version of the
+   API keeps running while they run.
+
+**Row-level security** is enabled and forced on every table, so neither the app nor the owner sees a row unless
+`app.tenant_id` is set for the transaction. Only `TenantAwareJpaTransactionManager` sets it, from
+`TenantContext.runAs(tenantId, ...)`. **A data migration** (an `UPDATE` over existing rows) therefore runs per tenant
+through `runAs`, not as a plain Flyway SQL file, which would change 0 rows without an error.
 
 ## Logs
 
@@ -113,7 +151,8 @@ Suggested pod resources (from the measurements in `docs/project-notes.md`, phase
 `scripts/smoke-test.sh <image> [expected-commit]` runs the image like the platform would and checks: UID 10001,
 read-only root filesystem, the AOT cache really used (`-XX:AOTMode=on`, so the JVM refuses to start otherwise), a TLS
 connection to PostgreSQL 18.7 with `sslmode=verify-full` against a CA made for the run (and a refused connection with
-a CA that did not sign the server), the ports and endpoints, `HEAD`, problem+json, JSON-only stdout, a stop within
+a CA that did not sign the server), the database set up with `db/bootstrap.sql` and `migrate` (twice: the second
+run has nothing to do), the API as the app role, the ports and endpoints, `HEAD`, problem+json, JSON-only stdout, a stop within
 25 s with exit code 143, and exit code 64 for an unknown command. Needs docker, curl, openssl and jq.
 
 ## Build and test
@@ -131,17 +170,25 @@ Maven comes through the wrapper.
 - Unit tests are `*Test`; integration tests are `*IT` and run against PostgreSQL 18.7 in Testcontainers (pinned by
   digest in `src/test/java/.../support/TestDatabase.java`).
 - The integration tests use real HTTP on the real ports, through the real filters.
+- The tenant isolation tests (`RowLevelSecurityIT`, plain JDBC, and `TenantTransactionIT`, the real application
+  context) run on a database set up like the platform's: `db/bootstrap.sql`, then the migrations as the owner role.
 - Routes used only by the tests live in `src/test` (`TestRoutesController`) and are never in the jar.
 
 ## Run locally
 
 ```bash
 docker run -d --name timeledger-db -e POSTGRES_PASSWORD=dev -p 5432:5432 postgres:18.7
-TIMELEDGER_DB_HOST=localhost TIMELEDGER_DB_NAME=postgres TIMELEDGER_DB_USER=postgres \
-TIMELEDGER_DB_PASSWORD=dev TIMELEDGER_DB_SSLMODE=disable ./mvnw spring-boot:run
+docker cp db/bootstrap.sql timeledger-db:/tmp/bootstrap.sql
+docker exec -e TIMELEDGER_DB_USER=timeledger_app -e TIMELEDGER_DB_PASSWORD=dev-app \
+  -e TIMELEDGER_DB_OWNER_USER=timeledger_owner -e TIMELEDGER_DB_OWNER_PASSWORD=dev-owner \
+  timeledger-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres -f /tmp/bootstrap.sql
+
+export TIMELEDGER_DB_HOST=localhost TIMELEDGER_DB_NAME=postgres TIMELEDGER_DB_SSLMODE=disable
+TIMELEDGER_DB_USER=timeledger_app TIMELEDGER_DB_OWNER_USER=timeledger_owner TIMELEDGER_DB_OWNER_PASSWORD=dev-owner \
+  ./mvnw -q spring-boot:run -Dspring-boot.run.arguments=migrate
+TIMELEDGER_DB_USER=timeledger_app TIMELEDGER_DB_PASSWORD=dev-app ./mvnw spring-boot:run
 curl -s localhost:8080/api/version
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8081/readyz
 ```
 
-This uses the database's superuser only because there are no tables and no roles yet; from phase A2a the app connects
-with its own role.
+The passwords here are for a local throw-away database only. Phase A3 adds a `docker compose` setup.

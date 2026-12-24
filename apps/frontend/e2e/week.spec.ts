@@ -2,7 +2,7 @@ import { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { signIn, weekEditor } from './demo';
 
-// Needs the whole local stack on a fresh database: scripts/e2e.sh in the repository root.
+// Needs the whole local stack on a fresh database: apps/scripts/e2e.sh.
 
 /** Minutes from the "7:30" the page shows. */
 async function total(page: Page): Promise<number> {

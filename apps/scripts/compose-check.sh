@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks the local stack of compose.yaml end to end, with an image that is already built:
 #
-#   scripts/compose-check.sh [IMAGE]     (default: timeledger-api:local; it is tagged as that)
+#   apps/scripts/compose-check.sh [IMAGE]     (default: timeledger-api:local; it is tagged as that)
 #
 # - the steps run in order and finish with exit code 0 (bootstrap, migrate, seed, then the API);
 # - a demo user signs in at Keycloak like a browser (code flow with PKCE) and calls /api/me;
@@ -43,26 +43,9 @@ kc=http://localhost:8180/realms/timeledger
 api=http://127.0.0.1:8080
 redirect=http://localhost:4200/
 
-# An access token for $1 (password "demo"), the way the browser gets one.
-sign_in() {
-  local verifier challenge page action location code
-  : >"$jar"
-  verifier=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')
-  challenge=$(printf '%s' "$verifier" | openssl dgst -sha256 -binary | base64 | tr '+/' '-_' | tr -d '=\n')
-  page=$(curl -sf -c "$jar" -G "$kc/protocol/openid-connect/auth" \
-    --data-urlencode client_id=timeledger-web --data-urlencode response_type=code \
-    --data-urlencode scope=openid --data-urlencode redirect_uri="$redirect" \
-    --data-urlencode state=check --data-urlencode code_challenge="$challenge" \
-    --data-urlencode code_challenge_method=S256)
-  action=$(grep -oE 'action="[^"]+"' <<<"$page" | head -1 | sed -e 's/^action="//' -e 's/"$//' -e 's/&amp;/\&/g')
-  location=$(curl -s -b "$jar" -o /dev/null -w '%{redirect_url}' "$action" \
-    --data-urlencode "username=$1" --data-urlencode password=demo --data-urlencode credentialId=)
-  code=$(grep -oE '[?&]code=[^&]+' <<<"$location" | cut -d= -f2)
-  curl -sf "$kc/protocol/openid-connect/token" --data-urlencode grant_type=authorization_code \
-    --data-urlencode client_id=timeledger-web --data-urlencode code="$code" \
-    --data-urlencode redirect_uri="$redirect" --data-urlencode code_verifier="$verifier" |
-    python3 -I -c 'import json, sys; print(json.load(sys.stdin)["access_token"])'
-}
+# sign_in <e-mail>: an access token, the way the browser gets one (uses $kc, $redirect, $jar).
+# shellcheck source=apps/scripts/oidc-sign-in.sh
+source scripts/oidc-sign-in.sh
 
 wait_healthy() {
   for _ in $(seq 1 90); do
@@ -85,9 +68,9 @@ wait_ready() {
 }
 
 docker compose down -v >/dev/null 2>&1 || true
-# Keycloak's image is built from apps/api/dev/keycloak/Dockerfile (a pinned FROM line only); the
+# Keycloak's image is built from api/dev/keycloak/Dockerfile (a pinned FROM line only); the
 # API's image is the one given above. The web edge is left out: this checks the API's stack, and
-# the browser tests (scripts/e2e.sh) check the edge.
+# the browser tests (apps/scripts/e2e.sh) check the edge.
 docker compose build --quiet keycloak
 up=0
 docker compose up --no-build -d --quiet-pull api keycloak || up=$?
@@ -100,7 +83,7 @@ wait_ready || true
 wait_healthy keycloak || true
 
 user=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["users"][0]["username"])' \
-  apps/api/dev/keycloak/timeledger-realm.json)
+  api/dev/keycloak/timeledger-realm.json)
 token=$(sign_in "$user" || true)
 check "a demo user signs in" yes "$([[ -n $token ]] && echo yes || echo no)"
 me=$(curl -s -H "Authorization: Bearer $token" "$api/api/me")

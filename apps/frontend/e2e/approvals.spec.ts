@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 import { approver, demoManager, signIn } from './demo';
 
-// Needs the whole local stack on a fresh database: scripts/e2e.sh in the repository root.
+// Needs the whole local stack on a fresh database: apps/scripts/e2e.sh.
 test('a manager opens a week waiting for them, and cannot reject it without a reason', async ({
   page,
 }) => {

@@ -13,7 +13,7 @@ function realmEmails(): string[] {
 /**
  * Who signs in where (A8). A test that changes data has a demo user of its own, used by no other
  * test, so the tests can run in parallel and in any order. Tests that only read may share one.
- * The data itself is fresh on every run: scripts/e2e.sh in the repository root.
+ * The data itself is fresh on every run: apps/scripts/e2e.sh.
  */
 function realmUser(email: string): string {
   if (!realmEmails().includes(email)) {

@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 import { changingAdmin, signIn } from './demo';
 
-// Needs the whole local stack on a fresh database: scripts/e2e.sh in the repository root.
+// Needs the whole local stack on a fresh database: apps/scripts/e2e.sh.
 // It changes a tenant no other test uses (Brackenmoor), so it cannot disturb them.
 test('an admin changes the settings, adds a project with a person, and sees it in the audit log', async ({
   page,

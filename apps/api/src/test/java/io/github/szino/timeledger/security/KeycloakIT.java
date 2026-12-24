@@ -49,7 +49,7 @@ class KeycloakIT {
 
   /**
    * The image of the local stack, read from the FROM line of {@code dev/keycloak/Dockerfile}: the
-   * one place where it is pinned (compose.yaml builds from that file too).
+   * one place where it is pinned (apps/compose.yaml builds from that file too).
    */
   static final String IMAGE = keycloakImage();
 

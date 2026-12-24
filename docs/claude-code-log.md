@@ -82,3 +82,18 @@ wrong.
 - **Changed from the plan:** ArchUnit became a source scan (the rule is about SQL text in strings).
 - **Unsure:** the cleanup in `TenantAwareJpaTransactionManager` when `set_config` fails (roll back, then the normal
   cleanup) is not covered by a test. Provoking that failure needs a broken connection at exactly that moment.
+
+## A2b: the generator and `seed-demo`
+
+- **Done alone:** the generator, the writer, the command, the tests, seven mutation checks, and the Dependabot ignore
+  rule. Two of the mutations at first did not compile (an unused method or variable under `-Werror`), so they proved
+  nothing. They were redone in a form that compiles, and then failed the right tests.
+- **Went wrong, and found by checks:**
+  - the first data had 8,491 entries, under the agreed size; now 2–3 entries a day where the projects allow it;
+  - Spring 7.1 deprecated `JdbcTemplate.batchUpdate` with a setter, and `-Werror` stopped it; changed to the
+    `List<Object[]>` form;
+  - Error Prone asked for Javadoc summary lines.
+- **Right the first time:** the database dump matched the generator's checksum on the first run. Because the test
+  compares the whole content, that is evidence and not luck.
+- **Unsure:** the timestamps use Budapest time through the JDK's time zone data. A future change to Hungary's rules in
+  that data would change the checksum; the test would show it.

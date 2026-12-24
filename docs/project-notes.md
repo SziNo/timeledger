@@ -885,3 +885,119 @@ void aDataMigrationAsTheOwnerWithoutATenantChangesNothing() throws SQLException 
   }
 }
 ```
+
+## A2b: the generator and `seed-demo`
+
+### What was built
+
+- `demo/DemoGenerator`: three invented companies and 13 weeks of their time, as plain rows (`DemoData`), with no
+  database and no clock. `HungarianHolidays` supplies the days off, with Easter computed.
+- `demo/DemoWriter`: writes the rows through the product's own path.
+  - The tenant rows go in as the owner role.
+  - Everything else goes in as the app role inside `TenantContext.runAs`, through the app's transactions, so row-level
+    security checks every row.
+- The `seed-demo [--anchor-week=YYYY-MM-DD]` command, in the same image.
+- Tests: `DemoGeneratorTest` (9), `HungarianHolidaysTest` (2), `SeedDemoIT` (2). The smoke test runs `seed-demo` in the
+  read-only image (23 checks).
+- Dependabot: `eclipse-temurin` major versions are ignored (see below).
+
+### Why: the decisions (D1–D7 applied)
+
+- **Determinism**, as decided in D1:
+  - one `Random` with a fixed seed, used in a fixed order;
+  - every loop runs over a list, and hash sets are only asked `contains`, never iterated;
+  - every timestamp is computed from the anchor week in Budapest time, never from the clock. Even `created_at` is
+    written explicitly, never left to `now()`.
+  - The test compares a checksum of the whole data with a constant: a change to the generator must update it on
+    purpose. Tested by breaking it: an unseeded value, a `HashSet`'s order, and `Instant.now()` each fail the test.
+- **The database gets exactly the generator's rows.** `SeedDemoIT` reads every row back as the administrator and
+  formats it the same way. The checksum is the same as the generator's, and the same as the constant. This proves the
+  writer too: a lost, changed or extra row would change it.
+- **The tenants' ids depend only on the seed, not on the anchor.** So a second run finds the demo tenants with any
+  anchor and stops with exit code 1 and a clear message. Nothing is changed; the test compares the full dump before
+  and after. Rejected (D6): a `--replace` switch.
+- **The tenant rows are written as the owner role,** as decided in A2a. The check for existing tenants also goes
+  through the owner, one tenant at a time: the owner sees a tenant row only with that tenant set.
+  - The owner path sets the tenant with the same statement as the app's transactions:
+    `TenantAwareJpaTransactionManager.setTenant(connection, tenantId)`. The one-place rule (and its source scan test)
+    still holds.
+  - `setTenant` refuses an auto-commit connection, on which the setting would end with the statement itself.
+- **`seed-demo` needs both roles' passwords.** It runs the API's context (without the web server) for the app role's
+  part, and opens one owner connection for the tenant rows. It is for local and demo databases only. In production
+  the operator commands `create-tenant` and `add-member` (a later phase) need only what they write with.
+- **The data:**
+  - Roles, sizes and rounding are as in the README's table.
+  - Approvers: a member's approver is a manager, a manager's is an admin, an admin's is the other admin. Every
+    tenant has at least two admins, so nobody approves their own week.
+  - Each person works on one to three projects. One project per tenant is archived halfway through the quarter;
+    its entries stop there.
+  - Days: 7.5–8.5 hours on 2–3 projects, rounded to the tenant's rule. In 8 % of the weeks the days are 9.5–10.5
+    hours (overtime). Everyone has 3–6 days of leave.
+  - States: the current week is a draft (Monday to Wednesday); last week is submitted. About 4 % of the 3 weeks
+    before are rejected and still open; about 6 % of the older weeks were rejected, fixed the same day and then
+    approved; the rest are approved.
+  - The audit log has every submit, reject and approve, plus the tenant, member and project rows.
+- **The amount:** for the anchor 2026-12-21 the data is 93 people, 26 projects, 1,181 timesheets, 9,912 entries and
+  2,411 audit rows. The plan said "about 12,000 entries". The real number is lower because this quarter has three
+  holidays (23 October, 24 and 25 December) and the current week has only three days. The test allows 9,000–15,000.
+- **Invented names:** first names from a list; family names made up ("Ashcombe", "Quillane", ...); e-mail addresses on
+  the `*.example.com` domains, with a number for a second person of the same name.
+- **Dependabot ignores `eclipse-temurin` major versions.** It opened a pull request (#5) from 25 to 26. Java 26 is not
+  an LTS release, and a new major also needs `.sdkmanrc`, CI and the measured AOT cache to move together: a
+  decision, not a routine update. Minor and patch updates still come.
+
+### Deviations from the plan
+
+- No separate plan, as agreed (D1–D7 were decided).
+- About 9,900 entries instead of "about 12,000" (see above).
+- New: `TenantAwareJpaTransactionManager.setTenant` is public, so the owner path uses the one statement.
+- New: the Dependabot ignore rule (Szino's call on #5 is pending).
+
+### Results
+
+- `./mvnw -B clean verify`: exit 0. 37 unit tests and 45 integration tests, 0 failures (A2a: 26 and 43).
+- The generator's rules were seen failing. Each mutation was made, the tests run, and the file put back:
+
+  | Mutation                                   | Failing test(s)                         |
+  | ------------------------------------------ | --------------------------------------- |
+  | an admin approves their own week           | the approver test, states, the checksum |
+  | minutes not rounded to the tenant's rule   | the entry rules, the checksum           |
+  | the archived project open all quarter      | the entry rules, the checksum           |
+  | Whit Monday forgotten                      | the holiday test                        |
+  | the current week "submitted"               | the states and audit tests              |
+  | `Instant.now()` in one audit row           | the checksum                            |
+  | the people iterated in a `HashSet`'s order | the checksum                            |
+
+- `scripts/smoke-test.sh`: 23 checks passed, exit 0.
+- The README's local steps (bootstrap, `migrate`, `seed-demo` through `spring-boot:run`) were tried on a throw-away
+  database: every step exited with 0.
+
+### The code, with its comments
+
+Determinism in the generator (`DemoGenerator`):
+
+```java
+/**
+ * Deterministic: the same seed and the same anchor week give the same {@link DemoData}, byte for
+ * byte. One {@link Random} is used in a fixed order; every loop runs over a list (never over a
+ * hash set's order); and every timestamp is computed from the anchor week, never from the clock.
+ */
+
+/** The ids of the demo tenants: they depend only on the seed, not on the anchor week. */
+public static List<UUID> tenantIds(long seed) {
+  Random random = new Random(seed);
+  return COMPANIES.stream().map(company -> uuid(random)).toList();
+}
+```
+
+The proof (`SeedDemoIT`):
+
+```java
+assertThat(SeedDemoCommand.run(arguments("--anchor-week=" + ANCHOR), NEVER_USED, System.err))
+    .isZero();
+
+List<String> dumped = dump();
+DemoData expected = DemoGenerator.generate(DemoGenerator.SEED, ANCHOR);
+assertThat(DemoData.checksum(dumped)).isEqualTo(expected.checksum());
+assertThat(DemoData.checksum(dumped)).isEqualTo(DemoGeneratorTest.CHECKSUM);
+```

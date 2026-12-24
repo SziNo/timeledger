@@ -1,10 +1,10 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { anyDemoUser, signIn } from './demo';
 
 test('after signing in, the tokens are only in memory', async ({ page }) => {
   // The guard sends the browser to Keycloak; back in the app, signed in.
   await signIn(page, anyDemoUser());
-  await page.waitForURL(/localhost:4200\/week/);
+  await page.waitForURL(/\/week$/);
 
   const storage = await page.evaluate(() => ({
     local: Object.keys(localStorage),

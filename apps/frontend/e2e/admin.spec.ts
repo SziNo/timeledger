@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { demoAdmin, signIn } from './demo';
 
 // Needs the whole local stack. It changes nothing: the tenant's settings are shared by every

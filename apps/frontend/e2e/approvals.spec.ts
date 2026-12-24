@@ -1,9 +1,7 @@
-import { expect, test } from '@playwright/test';
-import { demoManager, signIn } from './demo';
+import { expect, test } from './fixtures';
+import { approver, demoManager, signIn } from './demo';
 
-// Needs the whole local stack. It decides nothing: a decision would use up the demo data's
-// submitted weeks, and the test could not run twice. The decision's request is a unit test, its
-// rules are the API's integration tests.
+// Needs the whole local stack on a fresh database: scripts/e2e.sh in the repository root.
 test('a manager opens a week waiting for them, and cannot reject it without a reason', async ({
   page,
 }) => {
@@ -21,4 +19,23 @@ test('a manager opens a week waiting for them, and cannot reject it without a re
   await page.getByRole('button', { name: 'Reject' }).click();
   await expect(page.getByText('Write why the week is rejected.')).toBeVisible();
   await expect(page.getByTestId('status')).toHaveText('submitted');
+});
+
+test('an admin approves the week of the other admin, and it waits no more', async ({ page }) => {
+  await signIn(page, approver());
+  await page.getByRole('link', { name: 'Approvals' }).click();
+
+  // An admin may decide on any week but their own; Cili Thornaby's waits for them.
+  const pending = page.getByTestId('pending');
+  const week = pending.filter({ hasText: 'Cili Thornaby' });
+  await expect(week).toHaveCount(1);
+  const before = await pending.count();
+  await week.click();
+  await expect(page.getByTestId('status')).toHaveText('submitted');
+
+  await page.getByRole('button', { name: 'Approve' }).click();
+
+  await expect(page.getByTestId('message')).toHaveText('Cili Thornaby: approved.');
+  await expect(week).toHaveCount(0);
+  await expect(pending).toHaveCount(before - 1);
 });

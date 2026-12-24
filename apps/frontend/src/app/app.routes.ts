@@ -1,5 +1,19 @@
-import { Routes } from '@angular/router';
+import { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
 import { autoLoginPartialRoutesGuard } from 'angular-auth-oidc-client';
+
+/**
+ * `/approvals` and `/approvals/:id` as ONE route, so moving between them keeps the same page: after
+ * a decision the page goes back to the list and shows "approved". With two routes, Angular would
+ * build a new page there, and the message would be lost (found by the browser test, A8).
+ */
+export function approvalsMatcher(segments: UrlSegment[]): UrlMatchResult | null {
+  if (segments[0]?.path !== 'approvals' || segments.length > 2) {
+    return null;
+  }
+  return segments.length === 2
+    ? { consumed: segments, posParams: { id: segments[1] } }
+    : { consumed: segments };
+}
 
 /**
  * Every page needs a signed-in user: without tokens in memory (a new tab, a reload), the guard
@@ -19,11 +33,7 @@ export const routes: Routes = [
         loadComponent: () => import('./week/week-page').then((m) => m.WeekPage),
       },
       {
-        path: 'approvals',
-        loadComponent: () => import('./approvals/approvals-page').then((m) => m.ApprovalsPage),
-      },
-      {
-        path: 'approvals/:id',
+        matcher: approvalsMatcher,
         loadComponent: () => import('./approvals/approvals-page').then((m) => m.ApprovalsPage),
       },
       {

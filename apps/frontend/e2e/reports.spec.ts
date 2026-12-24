@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { demoMember, signIn } from './demo';
 
 // Needs the whole local stack (the API with the demo data).

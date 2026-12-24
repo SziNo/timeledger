@@ -1,7 +1,8 @@
-import { Page, expect, test } from '@playwright/test';
-import { demoMember, signIn } from './demo';
+import { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { signIn, weekEditor } from './demo';
 
-// Needs the whole local stack: `docker compose up --build` (the API with the demo data).
+// Needs the whole local stack on a fresh database: scripts/e2e.sh in the repository root.
 
 /** Minutes from the "7:30" the page shows. */
 async function total(page: Page): Promise<number> {
@@ -10,8 +11,8 @@ async function total(page: Page): Promise<number> {
 }
 
 test('a member adds an entry to this week and deletes it again', async ({ page }) => {
-  await signIn(page, demoMember());
-  await page.waitForURL(/localhost:4200\/week/);
+  await signIn(page, weekEditor());
+  await page.waitForURL(/\/week$/);
 
   // The demo tenant starts its weeks on Monday; this week is a draft.
   const rows = page.locator('tbody tr');

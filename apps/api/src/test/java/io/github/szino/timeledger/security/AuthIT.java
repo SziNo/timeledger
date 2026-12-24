@@ -268,6 +268,8 @@ class AuthIT {
         .isEqualTo(401);
     JWTClaimsSet valid = TestIdentityProvider.claims(t, "sub-member", email).build();
     assertThat(status(TestIdentityProvider.hmacToken(valid))).isEqualTo(401);
+    // Signed with a key the provider publishes, but with ES256: only the RS256 rule refuses it.
+    assertThat(status(IDP.es256Token(valid))).isEqualTo(401);
     assertThat(status(TestIdentityProvider.unsignedToken(valid))).isEqualTo(401);
     assertThat(status(IDP.tokenWithUnknownKey(valid))).isEqualTo(401);
     assertThat(status("not.a.token")).isEqualTo(401);

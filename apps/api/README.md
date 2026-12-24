@@ -61,7 +61,7 @@ Every `/api` route except `/api/version` needs `Authorization: Bearer <access to
 | `403`  | a valid token, but no membership (`urn:timeledger:problem:no-membership`), a deactivated one, or the role      |
 | `403`  | an unverified e-mail address that would have linked a membership (`urn:timeledger:problem:email-not-verified`) |
 
-The token checks: RS256 only (`none` and HMAC are refused); `exp` required, `exp` and `nbf` with 30 seconds of clock
+The token checks: RS256 only (`none`, HMAC and EC are refused); `exp` required, `exp` and `nbf` with 30 seconds of clock
 skew; the issuer; the client (`azp`, or `client_id` on Cognito); no ID tokens; a tenant claim that is a UUID. The keys
 come from the JWKS address when the first token arrives, are cached, and are read again for an unknown key id (key
 rotation). While they cannot be read, requests get `401` but `/readyz` stays `200`: a provider outage does not take

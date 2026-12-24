@@ -4,10 +4,14 @@ import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.ECDSASigner;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.jwk.Curve;
+import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
@@ -20,6 +24,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.UnaryOperator;
@@ -37,6 +42,13 @@ public final class TestIdentityProvider implements AutoCloseable {
   private final HttpServer server;
   private final AtomicInteger keyReads = new AtomicInteger();
   private volatile RSAKey key = newKey();
+
+  /**
+   * An EC key, published beside the RSA key. A token it signs (ES256) is valid in every way except
+   * the algorithm, so only the RS256 rule can refuse it.
+   */
+  private final ECKey ecKey = newEcKey();
+
   private volatile boolean up = true;
 
   public TestIdentityProvider() throws IOException {
@@ -50,7 +62,10 @@ public final class TestIdentityProvider implements AutoCloseable {
             exchange.close();
             return;
           }
-          byte[] body = new JWKSet(key.toPublicJWK()).toString().getBytes(StandardCharsets.UTF_8);
+          byte[] body =
+              new JWKSet(List.of(key.toPublicJWK(), ecKey.toPublicJWK()))
+                  .toString()
+                  .getBytes(StandardCharsets.UTF_8);
           exchange.getResponseHeaders().add("Content-Type", "application/json");
           exchange.sendResponseHeaders(200, body.length);
           try (OutputStream out = exchange.getResponseBody()) {
@@ -109,6 +124,23 @@ public final class TestIdentityProvider implements AutoCloseable {
     return token(change.apply(claims(tenant, sub, email)).build());
   }
 
+  /** A token signed with the published EC key (ES256): a valid signature, the wrong algorithm. */
+  public String es256Token(JWTClaimsSet claims) {
+    try {
+      SignedJWT jwt =
+          new SignedJWT(
+              new JWSHeader.Builder(JWSAlgorithm.ES256)
+                  .keyID(ecKey.getKeyID())
+                  .type(JOSEObjectType.JWT)
+                  .build(),
+              claims);
+      jwt.sign(new ECDSASigner(ecKey));
+      return jwt.serialize();
+    } catch (JOSEException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
   /** A token signed with a key that the endpoint has never published. */
   public String tokenWithUnknownKey(JWTClaimsSet claims) {
     return sign(claims, newKey());
@@ -141,6 +173,14 @@ public final class TestIdentityProvider implements AutoCloseable {
               claims);
       jwt.sign(new RSASSASigner(with));
       return jwt.serialize();
+    } catch (JOSEException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static ECKey newEcKey() {
+    try {
+      return new ECKeyGenerator(Curve.P_256).keyID("ec-" + UUID.randomUUID()).generate();
     } catch (JOSEException e) {
       throw new IllegalStateException(e);
     }

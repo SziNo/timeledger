@@ -124,6 +124,10 @@ wrong.
   alone and the error must name it. One mutation run also proved nothing at first: the mutated line was too long, the
   format check stopped the build, and the realm file was never regenerated. Redone with formatting; both mutations
   then failed the test (204 instead of 400).
-- **Not shown by a mutation:** RS256 only (see the notes).
+- **RS256 only was not shown by a mutation at first.** I wrote that it could not be shown; Szino pointed out how: a
+  published EC key and an ES256 token. Added; allowing ES256 then failed the test (200 instead of 401). Also: my first
+  attempt at that edit did not apply (the line was formatted differently), and the following test and mutation runs
+  ran on unchanged code, so they proved nothing. Caught because the mutation "passed"; redone and checked with
+  `git status` before running.
 - **Unsure:** the Cognito Essentials price per active user was not read (the search gave only the free tier); it is on
   the "Before the platform" list to check then.

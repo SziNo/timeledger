@@ -1136,7 +1136,7 @@ One request with a token:
 - By hand with compose: a demo admin signed in through Keycloak; `/api/me` answered 200 with their data; the request
   log had the tenant id; `docker compose down -v` took 1 s.
 - `actionlint`, `uvx zizmor`, `shellcheck`, `prettier --check`, `docker compose config`: all exit 0.
-- Every new rule was seen failing. Each mutation was made, its test run, and the file put back (21):
+- Every new rule was seen failing. Each mutation was made, its test run, and the file put back (22):
 
   | Mutation                                          | Failing test                            |
   | ------------------------------------------------- | --------------------------------------- |
@@ -1156,8 +1156,10 @@ One request with a token:
   | any role may approve                              | `OperatorCommandsIT`                    |
   | users may edit `tenant_id` / `email` in the realm | `KeycloakIT` (each: 204 instead of 400) |
 
-- **Not shown by a mutation:** RS256 only. Allowing HS256 as well would still refuse the HS256 test token, because the
-  provider publishes only an RSA key. The setting is in one line and the test checks the outcome.
+- **RS256 only, shown by a mutation** (Szino's idea, added after the first review): the test provider also publishes
+  an EC key, and a token signed with it (ES256) is valid in every way except the algorithm. Allowing ES256 beside
+  RS256 lets that token through (200 instead of 401), so the test fails. An HS256 token alone could not show this:
+  it fails anyway against a key set without a shared secret.
 
 ### The code, with its comments
 

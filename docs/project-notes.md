@@ -1956,3 +1956,17 @@ RUN --mount=type=cache,target=/root/.m2 \
  && cp -a --update=none /mvnw-dists/. /root/.m2/wrapper/dists/ \
  && ./mvnw --batch-mode --quiet dependency:go-offline
 ```
+
+## A7a, first commit: the Node version is enforced
+
+A non-interactive shell (Claude Code's) has no nvm loaded and found the system's `/usr/bin/node` 20 before Node 24. In
+A6b, `ng test` and `ng lint` then failed with exit code `3` (the Angular CLI refuses Node 20). Nothing had told npm that
+Node 20 is wrong: with `"engines": {"node": ">=24"}`, `npm ci` on Node 20 only warned (314 `EBADENGINE` warnings,
+exit code `0`).
+
+- `engines` is `^24.15.0` (Angular 22's minimum on the 24 line) in `apps/frontend` and `apps/frontend/tools/openapi`.
+- `engine-strict=true` in both `.npmrc` files: `npm ci` on Node 20 now stops at once (`EBADENGINE`, exit code `1`).
+  Seen both ways: Node 20 exit `1`, Node 24 exit `0`.
+- The version stays in one file, `apps/frontend/.nvmrc` (`24.22.1`), which CI's `setup-node` reads too. Rejected: a
+  second `.nvmrc` in the repository root (two places to keep in step; nothing in the root runs Node).
+- `CLAUDE.md` says to load nvm before every frontend command (`source "$HOME/.nvm/nvm.sh" && nvm use`).

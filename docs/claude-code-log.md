@@ -232,3 +232,9 @@ wrong.
 - **Unsure:** `en-GB` as the one interface locale is my choice; a tenant setting for it would be a later decision.
 - **Checked:** the Maven copy is used without the network, on a fresh builder with the network off; without it, the
   step failed.
+
+## A7a, first commit: the Node version
+
+- **Went wrong:** in A6b two checks exited with `3` because my shell ran Node 20 (no nvm in a non-interactive shell);
+  I first blamed a PATH change of mine. Szino found the real reason. Now npm refuses a wrong Node, and `CLAUDE.md`
+  says to load nvm first.

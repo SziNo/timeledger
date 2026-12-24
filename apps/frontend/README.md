@@ -14,6 +14,12 @@ npm start                   # http://localhost:4200, /api goes to localhost:8080
 
 Sign in with a demo user of `apps/api/dev/keycloak/timeledger-realm.json`; every password is `demo`.
 
+## Node
+
+Node 24, from `.nvmrc`: `nvm use` here. `package.json` says `"engines": {"node": "^24.15.0"}` (Angular 22's minimum
+on 24), and `.npmrc` has `engine-strict=true`, so `npm ci` with another Node stops with `EBADENGINE`. Without it npm
+only warns and installs anyway. The same holds for `tools/openapi`.
+
 ## Commands
 
 | Command             | What                                                                            |

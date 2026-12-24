@@ -19,6 +19,15 @@ Standing rules for every session. The full brief is `docs/project-brief.md`; the
 - Small, reviewable pull requests. The description says what, why, how it was checked, and what is left.
 - Commits for this repository use `SziNo <91330415+SziNo@users.noreply.github.com>` (set in the local git config).
 
+## Tool versions
+
+- **Node:** the version in `apps/frontend/.nvmrc` (24). A non-interactive shell has no nvm and finds the system's
+  `/usr/bin/node` (20) first, so every frontend command starts with
+  `source "$HOME/.nvm/nvm.sh" && nvm use` (in `apps/frontend`). `engines` and `engine-strict=true` (`.npmrc`) make
+  npm stop with `EBADENGINE` on a wrong Node instead of a warning.
+- **Java:** `export JAVA_HOME=$HOME/.sdkman/candidates/java/current PATH=$JAVA_HOME/bin:$PATH` before `./mvnw`
+  (`apps/api/.sdkmanrc`).
+
 ## Checks before every pull request
 
 | Area              | Checks                                                                                     |

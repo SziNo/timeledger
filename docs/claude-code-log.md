@@ -187,3 +187,9 @@ wrong.
   same way is a follow-up, not done here.
 - **Unsure:** the test sets a pool of 20 connections, because ten requests hold one each while they wait. The
   default of 10 would have made the test wait for connections, not for the lock.
+
+## A5b: reports and the CSV export
+
+- **The A4b follow-up, done first (Szino's request):** the parallel 24-hour test now holds the week's row until all
+  ten saves wait for it, like the A5a test (shared helper `LockWaits`). Without `FOR UPDATE` it failed three times
+  out of three, now for a certain reason: nobody waits, so all ten saves read an empty day and all ten are saved.

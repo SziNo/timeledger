@@ -3,20 +3,24 @@ package io.github.szino.timeledger.entries;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.szino.timeledger.support.Http;
+import io.github.szino.timeledger.support.LockWaits;
 import io.github.szino.timeledger.support.MigratedDatabase;
 import io.github.szino.timeledger.support.TestIdentityProvider;
 import io.github.szino.timeledger.support.TestMembers;
+import io.github.szino.timeledger.tenant.TenantAwareJpaTransactionManager;
 import java.io.IOException;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -81,6 +85,8 @@ class WeeksApiIT {
     registry.add("timeledger.auth.issuer", () -> TestIdentityProvider.ISSUER);
     registry.add("timeledger.auth.jwks.uri", IDP::jwksUri);
     registry.add("timeledger.auth.client.id", () -> TestIdentityProvider.CLIENT);
+    // Ten requests wait on one row lock at once below, each holding a connection.
+    registry.add("timeledger.db.pool-size", () -> 20);
   }
 
   @AfterAll
@@ -225,22 +231,37 @@ class WeeksApiIT {
     create(team, team.beta(), "2026-12-15", 1, "");
   }
 
+  /**
+   * Ten saves of 180 minutes on one day, all reading the day before any writes: the test holds the
+   * week's timesheet row until all ten wait for it. With the lock in the code, they then go one by
+   * one and exactly eight fit in 1,440 minutes. Without it, nobody waits, all ten read an empty day
+   * and all ten are saved.
+   */
   @Test
   void tenSavesAtOnceNeverPass24HoursOnADay() throws Exception {
     Team team = team();
-    // The week's row exists already, so the saves below wait only for its lock (FOR UPDATE).
+    // The week's row exists already, so the saves meet only at its lock (FOR UPDATE).
     create(team, team.alpha(), "2026-12-15", 60, "");
-    CountDownLatch start = new CountDownLatch(1);
     List<Future<Integer>> results = new ArrayList<>();
-    try (ExecutorService pool = Executors.newFixedThreadPool(10)) {
+    try (Connection holder = MigratedDatabase.asOwner(POSTGRES);
+        Connection watcher = MigratedDatabase.asAdministrator(POSTGRES);
+        ExecutorService pool = Executors.newFixedThreadPool(10)) {
+      holder.setAutoCommit(false);
+      TenantAwareJpaTransactionManager.setTenant(holder, team.tenant());
+      try (PreparedStatement lock =
+          holder.prepareStatement(
+              "select id from timesheets where member_id = ? and week_start = ? for update")) {
+        lock.setObject(1, team.member());
+        lock.setObject(2, LocalDate.parse(THIS_WEEK));
+        lock.executeQuery().close();
+      }
       for (int i = 0; i < 10; i++) {
         results.add(
-            pool.submit(() -> {
-              start.await(10, TimeUnit.SECONDS);
-              return post(team, team.alpha(), "2026-12-14", 180, "").statusCode();
-            }));
+            pool.submit(() -> post(team, team.alpha(), "2026-12-14", 180, "").statusCode()));
       }
-      start.countDown();
+      // If the code took no lock, nobody waits: give up after a while and let the count decide.
+      LockWaits.await(watcher, 10, Duration.ofSeconds(10));
+      holder.commit();
       int saved = 0;
       int full = 0;
       for (Future<Integer> result : results) {

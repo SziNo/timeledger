@@ -658,3 +658,230 @@ ssl_rows=$(docker exec "$db" psql -U postgres -tAc \
      from pg_stat_ssl s join pg_stat_activity a using (pid)
     where a.application_name = 'PostgreSQL JDBC Driver'")
 ```
+
+## A2a: the data model and tenant isolation
+
+### What was built
+
+- `apps/api/db/bootstrap.sql`: run once per database by the server's administrator (the RDS master user). It creates
+  the two roles, the `timeledger` schema owned by the owner role, and both roles' `search_path`. It also closes the
+  `public` schema, and limits connecting to the database to the two roles.
+- `V1__tenants_and_time.sql`, the first Flyway migration:
+  - seven tables: `tenants`, `members`, `projects`, `project_members`, `timesheets`, `time_entries`, `audit_log`;
+  - row-level security enabled and forced on all of them, with one policy each;
+  - the app role's rights, granted table by table.
+- The `migrate` command: Flyway as the owner role, in the same image.
+- `TenantContext` (a `ScopedValue`), and `TenantAwareJpaTransactionManager`, the one place that hands the tenant to
+  PostgreSQL.
+- The isolation tests, at two levels:
+  - `RowLevelSecurityIT`: 17 tests, plain JDBC;
+  - `TenantTransactionIT`: 7 tests, through the real application context;
+  - also `MigrateIT`, `MigrateSettingsTest`, `TenantContextTest`, and `TenantSettingInOnePlaceTest`.
+- The smoke test now sets up the database like the platform: the bootstrap, `migrate` twice, and the API as the app
+  role. It has 22 checks.
+
+### Why: the decisions
+
+- **The bootstrap is outside Flyway.** The owner role that runs Flyway has no `CREATEROLE`, and never will. So the roles
+  and the schema come from a script that the administrator runs once.
+  - The names and passwords come from the environment through psql's `\getenv`, never from the command line, where
+    other users of the machine could see them.
+  - They are the same variables the image reads (`TIMELEDGER_DB_USER`, `TIMELEDGER_DB_OWNER_USER`, ...).
+  - A missing variable stops the script with its name; this is tested.
+- **A `timeledger` schema; `public` is closed.** `REVOKE ALL ON SCHEMA public FROM PUBLIC`, and both roles have
+  `search_path = timeledger`, so the SQL needs no schema names.
+  - The database's `CONNECT` and `TEMPORARY` are taken from `PUBLIC` and given back to the two roles as `CONNECT`
+    only. As a result, the app role cannot create even a temporary table.
+  - Tested: neither role can use a table in `public` that everyone was granted `SELECT` on, because the error is
+    about the schema.
+- **One `members` table:** the user and their membership are one row, because one user belongs to one tenant.
+  `add-member` writes the row with an e-mail address and an empty `sub`; the first sign-in fills in `sub` (A3).
+- **Foreign keys include `tenant_id`.** For example, `(tenant_id, project_id)` references `projects (tenant_id, id)`.
+  - A row can never point to another tenant's row, even for a role that row-level security does not bind: a
+    superuser, the RDS master user.
+  - This is a fourth layer next to the policies, the roles and the one place in Java. The test uses the
+    administrator; the owner could not even try, because the policy stops it first.
+  - `time_entries` points to `(tenant_id, timesheet_id, member_id)`, so an entry always belongs to its timesheet's
+    member.
+- **States and roles are `text` with a `CHECK`, not a PostgreSQL `ENUM`.** Changing a `CHECK` fits expand/contract;
+  removing a value from an `ENUM` does not.
+- **`uuidv7()` ids** (new in PostgreSQL 18): ordered by time, so the indexes stay compact. A UUIDv7 contains the moment
+  of its creation, and so do the URLs that use it: anyone who sees an id can tell when the row was made. That is
+  acceptable here, because creation times of time entries and projects are not secrets. The audit log uses a
+  `bigint` `IDENTITY` column, which needs no grant on its sequence.
+- **The policy, and its trap.** `tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`, in both
+  `USING` and `WITH CHECK`. `NULLIF` is needed because, after a transaction on the same connection, the setting
+  reads `''`, and `''::uuid` is an error. Tested: with the `NULLIF` removed, the trap test fails.
+- **FORCE binds the owner too: data migrations run per tenant.** Without `app.tenant_id`, the owner sees no row either.
+  So a Flyway file such as `UPDATE time_entries SET ...` would change **0 rows, without an error**. A test shows
+  exactly this. The rule:
+  - a data migration runs per tenant, through `TenantContext.runAs`, as a Java step of an operator command;
+  - or, only when it is really needed, through an explicit owner policy (for example
+    `CREATE POLICY owner_migration ... TO <owner>`). Such a policy comes in its own pull request, is reviewed, and
+    is removed by the next migration.
+  - Schema changes (`ALTER TABLE`, `CREATE INDEX`) are not affected.
+- **The app role's rights are written out table by table**, not through `ALTER DEFAULT PRIVILEGES`, so a review sees
+  each one. No `TRUNCATE`, `REFERENCES` or `TRIGGER` anywhere. `DELETE` is granted only where a feature deletes:
+
+  | Table             | App role                               | Why                                                                         |
+  | ----------------- | -------------------------------------- | --------------------------------------------------------------------------- |
+  | `tenants`         | `SELECT`, `UPDATE` on 4 columns        | the operator (the owner) creates tenants; the app changes only the settings |
+  | `members`         | `SELECT`, `INSERT`, `UPDATE`           | deactivated, never deleted                                                  |
+  | `projects`        | `SELECT`, `INSERT`, `UPDATE`           | archived, never deleted                                                     |
+  | `project_members` | `SELECT`, `INSERT`, `DELETE`           | an assignment is a pair: added or removed, never changed (see below)        |
+  | `timesheets`      | `SELECT`, `INSERT`, `UPDATE`           | they change state, never deleted                                            |
+  | `time_entries`    | `SELECT`, `INSERT`, `UPDATE`, `DELETE` | a member deletes their entries in an open week                              |
+  | `audit_log`       | `SELECT`, `INSERT`                     | append-only, enforced by the database                                       |
+  - The 4 columns of `tenants` are `name`, `time_zone`, `week_start` and `rounding_minutes`. The `id` is not among
+    them.
+  - `project_members` may be deleted because a time entry points to the project and the member directly, not to
+    the assignment. Taking someone off a project therefore leaves their history whole. Rejected: a `removed_at`
+    column, which would be one more state for every query to filter.
+  - A test compares the whole matrix with `information_schema`: no right more and none fewer.
+
+- **The owner role creates the tenants** (`create-tenant` and `seed-demo`'s tenant rows, A2b), through `runAs`.
+  Rejected: `INSERT` on `tenants` for the app role (a wider right that no feature of the app needs).
+- **`TenantContext` uses a `ScopedValue`** (final in Java 25, JEP 506), not a `ThreadLocal`.
+  - The tenant exists only inside `runAs`. It is gone afterwards, even after an exception, so there is no `finally`
+    to forget.
+  - Another thread (for example `@Async` work) does not inherit it, and then sees nothing: it fails closed.
+  - **New rule:** `runAs` inside a running transaction is refused with an exception. The database learns the tenant
+    when a transaction begins, so a new tenant there would reach the Java code but not the database. Tested, and seen
+    failing without the check.
+- **`migrate` uses Flyway without Spring Boot's auto-configuration.** `flyway-core` is on the class path, but
+  `spring-boot-flyway` is not, so nothing can migrate when the API starts. A test checks that the API's context
+  has no `Flyway` bean.
+  - `migrate` starts a small Spring context of its own: no web server, no pool, no JPA. It is there only for the
+    settings check and the JSON logs.
+  - Its settings (`MigrateProperties`) are not found by the API: `@ConfigurationPropertiesScan` was replaced by
+    `@EnableConfigurationProperties(TimeledgerProperties.class)`. A test fails if the API's context has
+    `MigrateProperties`; it was seen failing with the scan put back.
+  - `migrate` needs the owner's settings and the app role's **name**, never its password. The API needs neither of
+    the owner's settings.
+  - The app role's name is written into the SQL (`${appRole}`), so it must match `[a-z_][a-z0-9_]{0,62}`. This is
+    tested with a name that tries to inject SQL.
+- **`TIMELEDGER_DB_POOLSIZE`** (new setting, default 10). The leak test needs a pool with one connection. The platform
+  needs it too: with 2–6 copies, the database must allow copies × pool size connections for the app role.
+
+### Deviations from the plan
+
+- **ArchUnit → a source scan.** The rule "`set_config` and `app.tenant_id` only in one class" is about SQL text in
+  string constants. ArchUnit reads byte code and does not see them reliably. So the test reads `src/main/java`
+  (`TenantSettingInOnePlaceTest`). No new dependency.
+- New, not in the plan:
+  - the `runAs`-in-a-transaction rule;
+  - `TIMELEDGER_DB_POOLSIZE`;
+  - `CONNECT`/`TEMPORARY` taken from `PUBLIC` in the bootstrap;
+  - the `time_entries` → `timesheets` foreign key with the member in it;
+  - a unique project name per tenant (case ignored);
+  - the default tenant time zone `UTC` (`create-tenant` sets the real one).
+
+### How it works
+
+The one place (`TenantAwareJpaTransactionManager`):
+
+```java
+@Override
+protected void doBegin(Object transaction, TransactionDefinition definition) {
+  super.doBegin(transaction, definition);
+  Optional<UUID> tenant = TenantContext.current();
+  if (tenant.isEmpty()) {
+    return; // no setting: the policies match no row
+  }
+  // The connection of the transaction that super.doBegin has just started.
+  Connection connection = DataSourceUtils.getConnection(pool);
+  try (PreparedStatement statement = connection.prepareStatement(SET_TENANT)) {
+    statement.setString(1, tenant.get().toString());
+    statement.execute();
+  } ...
+}
+```
+
+Used by the operator commands (and by the API's security filter from A3):
+
+```java
+TenantContext.runAs(tenantId, () -> transaction.executeWithoutResult(status -> ...));
+```
+
+### Results
+
+- `./mvnw -B clean verify`: exit 0. 26 unit tests and 43 integration tests, 0 failures (A1b: 20 and 16).
+- Every rule was seen failing. Each mutation below was made, its test run, and the file put back:
+
+  | Mutation                                        | Failing test(s)                                                            |
+  | ----------------------------------------------- | -------------------------------------------------------------------------- |
+  | no `FORCE` on `time_entries`                    | the catalog test, "nobody sees a row without a tenant", the owner's update |
+  | no `NULLIF` in a policy                         | the empty-string trap                                                      |
+  | `WITH CHECK (true)` on `audit_log`              | "cannot add rows for another tenant"                                       |
+  | `TRUNCATE`, or `UPDATE` on `audit_log`, granted | the matrix, and the truncate and append-only tests                         |
+  | `UPDATE` on all columns of `tenants`            | the matrix                                                                 |
+  | a foreign key without `tenant_id`               | the foreign key test                                                       |
+  | `public` left open                              | the public schema test (after it was made stronger, see the log)           |
+  | `TEMPORARY` left open                           | "cannot create anything"                                                   |
+  | no `search_path` for the app role               | the `search_path` test (and every unqualified query)                       |
+  | the app role with `BYPASSRLS`                   | the `pg_roles` test and all the isolation tests                            |
+  | `set_config` skipped                            | both tenant tests of `TenantTransactionIT`                                 |
+  | the `runAs` check removed                       | "runAs inside a running transaction is refused"                            |
+  | `@ConfigurationPropertiesScan` back             | all of `TenantTransactionIT` (the API asked for the owner's settings)      |
+  | a second `set_config` in another class          | the source scan                                                            |
+
+- `scripts/smoke-test.sh`: 22 checks passed, exit 0, three runs in a row.
+
+### "Before the platform" additions
+
+- Run `db/bootstrap.sql` once with the RDS master user, as a Terraform step or a one-off job. The two roles'
+  passwords go to the secrets store; the API's pod gets only the app role's, and the `migrate` job gets only the
+  owner's.
+- `migrate` runs as a Job (or an Argo CD PreSync hook) before the new pods, beside the old ones.
+- RDS `max_connections` ≥ copies × `TIMELEDGER_DB_POOLSIZE`, plus the `migrate` job and the administrator.
+
+### The code, with its comments
+
+The policy and the rights (`V1__tenants_and_time.sql`):
+
+```sql
+-- NULLIF: after a transaction that set app.tenant_id, the setting reads '' (not NULL) on that
+-- connection, and ''::uuid would be an error. NULLIF turns it into NULL, which matches no row.
+ALTER TABLE time_entries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE time_entries FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON time_entries
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+
+GRANT SELECT ON tenants TO "${appRole}";
+GRANT UPDATE (name, time_zone, week_start, rounding_minutes) ON tenants TO "${appRole}";
+```
+
+`TenantContext`:
+
+```java
+/** Runs {@code work} for {@code tenantId}. */
+public static void runAs(UUID tenantId, Runnable work) {
+  ScopedValue.where(TENANT, checked(tenantId)).run(work);
+}
+
+private static UUID checked(UUID tenantId) {
+  Objects.requireNonNull(tenantId, "tenantId");
+  // The database learns the tenant when a transaction begins. Inside a running transaction a
+  // new tenant would reach only the Java code, not the database: refuse it.
+  if (TransactionSynchronizationManager.isActualTransactionActive()) {
+    throw new IllegalStateException(
+        "runAs must start outside a transaction: the transaction already has its tenant");
+  }
+  return tenantId;
+}
+```
+
+The trap of the owner, as a test (`RowLevelSecurityIT`):
+
+```java
+@Test
+void aDataMigrationAsTheOwnerWithoutATenantChangesNothing() throws SQLException {
+  // The trap of a future data migration: FORCE binds the owner too, so this "fixes" 0 rows,
+  // silently. Data migrations run per tenant (see docs/project-notes.md, A2a).
+  try (Connection owner = MigratedDatabase.asOwner(postgres);
+      Statement statement = owner.createStatement()) {
+    assertThat(statement.executeUpdate("update time_entries set note = 'fixed'")).isZero();
+  }
+}
+```

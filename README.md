@@ -20,8 +20,8 @@ Work in progress, built phase by phase. Each phase is one reviewed pull request.
 | ----- | ---------------------------------------------------------------------- | ----------- |
 | A0    | the repository, the docs                                               | done        |
 | A1a   | backend skeleton, minimal CI, required checks, Dependabot              | done        |
-| A1b   | the image: Dockerfile, start-time measurements, smoke test             | in review   |
-| A2a   | data model, Flyway, row-level security, the two roles, isolation tests | not started |
+| A1b   | the image: Dockerfile, start-time measurements, smoke test             | done        |
+| A2a   | data model, Flyway, row-level security, the two roles, isolation tests | in review   |
 | A2b   | the demo data generator and `seed-demo`                                | not started |
 | A3    | sign-in, Keycloak, tenant from the token, memberships and roles        | not started |
 | A4    | projects, time entries, members, tenant settings, the audit log        | not started |

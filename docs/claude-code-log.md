@@ -61,3 +61,24 @@ wrong.
 - **Unsure:** why the final image is about 1.5 s slower at 0.5 CPU than the same variant measured earlier (host noise
   explains part of it: the old image itself was 1.7 s slower an hour later). The probe is sized from the worst value of
   the final image, with a margin of two.
+
+## A2a: the data model and tenant isolation
+
+- **Done alone:** the schema, the bootstrap, the `migrate` command, `TenantContext` and the transaction manager, the
+  tests, and 16 mutation checks that broke each rule on purpose.
+- **Went wrong, and found by checks:**
+  - two tests passed with their rule broken:
+    - the `public` schema test, because a missing table grant gives the same error code as a closed schema;
+    - the "API never asks for the owner's settings" check, because the failure analysis lists only the first
+      failing settings class.
+
+    Both were made stronger and then seen failing;
+
+  - the smoke test's database wait was satisfied by the entrypoint's temporary server, and the bootstrap ran into
+    its restart. It now waits on TCP, and three runs in a row passed;
+  - the smoke test's JSON check joined two outputs without a newline;
+  - smaller things: `-Werror` stopped a possible `this` escape (the class is now `final`), and Error Prone stopped a
+    `String.split`.
+- **Changed from the plan:** ArchUnit became a source scan (the rule is about SQL text in strings).
+- **Unsure:** the cleanup in `TenantAwareJpaTransactionManager` when `set_config` fails (roll back, then the normal
+  cleanup) is not covered by a test. Provoking that failure needs a broken connection at exactly that moment.

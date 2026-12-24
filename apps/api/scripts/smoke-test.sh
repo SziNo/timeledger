@@ -2,6 +2,8 @@
 # Checks a built image of the API the way the platform will run it: as UID 10001, with a read-only
 # root filesystem, the pod's resources, and a TLS connection to PostgreSQL verified against a CA
 # (sslmode=verify-full). A missing TLS module in the image's runtime fails here, not at RDS.
+# The database is set up like the platform's: db/bootstrap.sql, then the image's "migrate" command
+# as the owner role; the API then runs as the app role.
 #
 # Usage: scripts/smoke-test.sh <image> [expected-commit]
 #
@@ -18,6 +20,12 @@ db="tl-smoke-db-$suffix"
 app="tl-smoke-app-$suffix"
 app_wrong_ca="tl-smoke-wrong-ca-$suffix"
 certs=$(mktemp -d)
+bootstrap_sql="$(cd "$(dirname "$0")/.." && pwd)/db/bootstrap.sql"
+# Test-only passwords for the two roles of this throw-away database.
+app_role=timeledger_app
+app_password=smoke-app
+owner_role=timeledger_owner
+owner_password=smoke-owner
 
 cleanup() {
   docker rm -f "$app" "$app_wrong_ca" "$db" >/dev/null 2>&1 || true
@@ -62,11 +70,40 @@ docker run -d --name "$db" --network "$network" -e POSTGRES_PASSWORD=smoke \
     exec docker-entrypoint.sh postgres -c ssl=on \
       -c ssl_cert_file=/certs/server.crt -c ssl_key_file=/certs/server.key \
       -c hba_file=/certs/pg_hba.conf' >/dev/null
-until docker exec "$db" pg_isready -U postgres -q 2>/dev/null; do sleep 0.2; done
-# The entrypoint restarts the server once after initdb: wait until TLS is really on.
+# The entrypoint first runs a temporary server that listens only on its socket, then restarts.
+# Waiting on TCP waits for the real one.
+until docker exec "$db" pg_isready -h 127.0.0.1 -U postgres -q 2>/dev/null; do sleep 0.2; done
 until [[ "$(docker exec "$db" psql -U postgres -tAc 'show ssl' 2>/dev/null)" == "on" ]]; do
   sleep 0.2
 done
+
+# --- The database: the bootstrap as the administrator, then "migrate" as the owner --------------
+docker cp "$bootstrap_sql" "$db:/tmp/bootstrap.sql" >/dev/null
+docker exec -e TIMELEDGER_DB_USER="$app_role" -e TIMELEDGER_DB_PASSWORD="$app_password" \
+  -e TIMELEDGER_DB_OWNER_USER="$owner_role" -e TIMELEDGER_DB_OWNER_PASSWORD="$owner_password" \
+  "$db" psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres -f /tmp/bootstrap.sql >/dev/null
+
+migrate() {
+  docker run --rm --network "$network" --read-only --tmpfs /tmp \
+    -v "$certs/ca.crt:/certs/ca.crt:ro" \
+    -e TIMELEDGER_DB_HOST="$db" -e TIMELEDGER_DB_NAME=postgres -e TIMELEDGER_DB_USER="$app_role" \
+    -e TIMELEDGER_DB_OWNER_USER="$owner_role" -e TIMELEDGER_DB_OWNER_PASSWORD="$owner_password" \
+    -e TIMELEDGER_DB_SSLMODE=verify-full -e TIMELEDGER_DB_SSLROOTCERT=/certs/ca.crt \
+    "$image" migrate
+}
+set +e
+first_migrate=$(migrate 2>/dev/null)
+first_exit=$?
+second_migrate=$(migrate 2>/dev/null)
+second_exit=$?
+set -e
+check "migrate applies the migrations and exits with 0 (got $first_exit)" test "$first_exit" = "0"
+[[ "$first_exit" = "0" ]] || echo "$first_migrate" | tail -5
+check "a second migrate has nothing to do and exits with 0 (got $second_exit)" \
+  grep -q '"Migrations applied: 0' <<<"$second_migrate"
+check "migrate logs only JSON" \
+  test -z "$(printf '%s\n%s\n' "$first_migrate" "$second_migrate" |
+    jq -R 'select(length > 0) | fromjson? // "NOT JSON" | strings')"
 
 # --- The application, as the platform runs it ---------------------------------------------------
 default_options=$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$image" |
@@ -77,7 +114,7 @@ docker run -d --name "$app" --network "$network" \
   -p 127.0.0.1::8080 -p 127.0.0.1::8081 \
   -v "$certs/ca.crt:/certs/ca.crt:ro" \
   -e TIMELEDGER_DB_HOST="$db" -e TIMELEDGER_DB_NAME=postgres \
-  -e TIMELEDGER_DB_USER=postgres -e TIMELEDGER_DB_PASSWORD=smoke \
+  -e TIMELEDGER_DB_USER="$app_role" -e TIMELEDGER_DB_PASSWORD="$app_password" \
   -e TIMELEDGER_DB_SSLMODE=verify-full -e TIMELEDGER_DB_SSLROOTCERT=/certs/ca.crt \
   -e JDK_JAVA_OPTIONS="$default_options -XX:AOTMode=on -Xlog:aot=info:stderr" \
   "$image" >/dev/null
@@ -104,7 +141,7 @@ if [[ "$started" != true ]]; then
   docker logs "$app" 2>&1 | tail -40
   exit 1
 fi
-pass "ready: /readyz answers 200 over a TLS connection with sslmode=verify-full"
+pass "ready: /readyz answers 200 over a TLS connection with sslmode=verify-full, as the app role"
 
 check "the image runs as 10001:10001" \
   test "$(docker image inspect -f '{{.Config.User}}' "$image")" = "10001:10001"
@@ -121,9 +158,9 @@ check "the AOT cache was opened (AOTMode=on, and the JVM says so)" \
 ssl_rows=$(docker exec "$db" psql -U postgres -tAc \
   "select count(*) filter (where s.ssl), count(*) filter (where not s.ssl)
      from pg_stat_ssl s join pg_stat_activity a using (pid)
-    where a.application_name = 'PostgreSQL JDBC Driver'")
+    where a.application_name = 'PostgreSQL JDBC Driver' and a.usename = '$app_role'")
 all_tls() { [[ "$1" =~ ^[1-9][0-9]*\|0$ ]]; } # at least one TLS connection, none without
-check "the app's database connections use TLS (with TLS|without: $ssl_rows)" all_tls "$ssl_rows"
+check "the app role's database connections use TLS (with TLS|without: $ssl_rows)" all_tls "$ssl_rows"
 
 version=$(curl -sf "$api/api/version")
 check "GET /api/version answers JSON" jq -e '.version and .commit' <<<"$version" >/dev/null
@@ -153,7 +190,7 @@ docker run -d --name "$app_wrong_ca" --network "$network" \
   --cpus=1 --memory=768m --read-only --tmpfs /tmp -p 127.0.0.1::8081 \
   -v "$certs/other-ca.crt:/certs/ca.crt:ro" \
   -e TIMELEDGER_DB_HOST="$db" -e TIMELEDGER_DB_NAME=postgres \
-  -e TIMELEDGER_DB_USER=postgres -e TIMELEDGER_DB_PASSWORD=smoke \
+  -e TIMELEDGER_DB_USER="$app_role" -e TIMELEDGER_DB_PASSWORD="$app_password" \
   -e TIMELEDGER_DB_SSLMODE=verify-full -e TIMELEDGER_DB_SSLROOTCERT=/certs/ca.crt \
   "$image" >/dev/null
 wrong_ca="http://$(docker port "$app_wrong_ca" 8081/tcp | head -n 1)"

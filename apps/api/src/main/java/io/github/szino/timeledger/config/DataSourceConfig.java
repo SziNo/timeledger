@@ -27,7 +27,7 @@ class DataSourceConfig {
     // A short wait, so /readyz answers quickly when the database is gone.
     config.setConnectionTimeout(3_000);
     config.setValidationTimeout(2_000);
-    config.setMaximumPoolSize(10);
+    config.setMaximumPoolSize(db.poolSize());
     return new HikariDataSource(config);
   }
 }

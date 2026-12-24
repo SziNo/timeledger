@@ -1,23 +1,28 @@
 package io.github.szino.timeledger;
 
+import io.github.szino.timeledger.config.TimeledgerProperties;
+import io.github.szino.timeledger.ops.MigrateCommand;
 import java.io.PrintStream;
 import java.util.Arrays;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 
 /**
  * One image, several commands: the first argument decides what the process does.
  *
  * <ul>
  *   <li>{@code api} (the default): the web application.
+ *   <li>{@code migrate}: the database migrations, as the owner role (see {@link MigrateCommand}).
  * </ul>
  *
- * <p>The operator commands ({@code migrate}, {@code create-tenant}, {@code add-member}, {@code
- * seed-demo}) arrive in later phases.
+ * <p>The other operator commands ({@code create-tenant}, {@code add-member}, {@code seed-demo})
+ * arrive in later phases.
  */
 @SpringBootApplication
-@ConfigurationPropertiesScan
+// Named, not scanned: the settings of the operator commands (for example the owner role's
+// password of "migrate") must never become required settings of the API.
+@EnableConfigurationProperties(TimeledgerProperties.class)
 public class TimeledgerApplication {
 
   /** Exit code for a wrong command line (EX_USAGE in sysexits.h). */
@@ -28,7 +33,8 @@ public class TimeledgerApplication {
       Usage: timeledger <command>
 
       Commands:
-        api    run the web application (the default)
+        api        run the web application (the default)
+        migrate    apply the database migrations (as the owner role)
       """;
 
   public static void main(String[] args) {
@@ -41,7 +47,8 @@ public class TimeledgerApplication {
   /**
    * Runs the command named by the first argument.
    *
-   * @return 0 when a command was started, {@link #EXIT_USAGE} for an unknown command
+   * @return 0 when a command was started or finished, 1 when it failed, {@link #EXIT_USAGE} for an
+   *     unknown command
    */
   static int dispatch(String[] args, PrintStream err) {
     String command = args.length == 0 || args[0].startsWith("--") ? "api" : args[0];
@@ -51,6 +58,7 @@ public class TimeledgerApplication {
         SpringApplication.run(TimeledgerApplication.class, rest);
         yield 0;
       }
+      case "migrate" -> MigrateCommand.run(rest);
       default -> {
         err.println("Unknown command: " + command);
         err.print(USAGE);

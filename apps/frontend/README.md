@@ -1,8 +1,7 @@
 # Timeledger frontend
 
 Angular 22 (standalone components, signals, zoneless), Angular Material, strict TypeScript. The sign-in uses
-`angular-auth-oidc-client` (code flow with PKCE). Status: the frame (A6a) and the week view (A6b); the other pages come
-in A7.
+`angular-auth-oidc-client` (code flow with PKCE). Status: the frame (A6a), the week view (A6b), approvals and reports (A7a); the admin pages come in A7b.
 
 ## Run locally
 
@@ -86,3 +85,19 @@ and Los Angeles (west of UTC) to prove it.
   current one. The API checks the same rules again.
 - If someone changed an entry first (`409`, type `stale`), the week is read again and the message says so.
 - Words and dates are English (`en-GB`, one constant: `UI_LOCALE`).
+
+## Approvals and reports
+
+- **Approvals** (`/approvals`, managers and admins): the weeks waiting for the signed-in approver, and one week by day.
+  Approving takes an optional comment, rejecting needs one; both send the version that was read, so a decision made
+  elsewhere first gives a `409` and the week is shown as it is now.
+- **Reports** (`/reports`, everyone; the API decides whose time a caller sees): a period (this month so far, in the
+  tenant's time zone, by default; at most 366 days), per project, person or week, with a state filter. A bar chart
+  split by state (SVG drawn by the page, no chart library), a table with the totals per state, and **Download CSV**:
+  the file comes through `HttpClient`, so the token goes with it.
+
+## Too many requests (429)
+
+The gateway limits each tenant (A9's "Before the platform" list); the API itself does not. After a `429` the frame
+shows how long to wait, from `Retry-After` (seconds or an HTTP date; 30 seconds without one, at most 10 minutes), and
+counts down. Nothing is retried by itself: that would only add to the load.

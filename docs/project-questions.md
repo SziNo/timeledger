@@ -644,3 +644,46 @@ A BuildKit cache mount lives in the builder, and every GitHub runner starts with
 `~/.m2/wrapper` with `actions/cache` and passes it to the build as a named build context (`mvnw-dists`).
 
 </details>
+
+## A7a: approvals, reports, a kind 429
+
+1. Why can the CSV not be a plain `<a href="/api/reports/entries.csv?...">` link?
+
+<details>
+<summary>Answer</summary>
+
+The browser would send the request without the `Authorization` header: the token is only in the app's memory, never
+in a cookie. So the page fetches the file with `HttpClient` (the interceptor adds the token), makes a `blob:` URL and
+clicks a temporary link with `download`.
+
+</details>
+
+2. After a 429, why does the app not retry the request when the wait is over?
+
+<details>
+<summary>Answer</summary>
+
+The limit is per tenant at the gateway. Every open tab of every member would retry at the same moment and push the
+tenant over the limit again. The person decides when to try again; the banner tells them how long to wait.
+
+</details>
+
+3. Why does `parseRetryAfter('-5')` need a special rule?
+
+<details>
+<summary>Answer</summary>
+
+`Date.parse('-5')` is not `NaN`: it reads the year -5, so the wait would be 0 seconds. An HTTP date always has a day
+and a month name, so only a value with letters is read as a date.
+
+</details>
+
+4. A manager approves a week, but another manager approved it a second earlier. What does the page show?
+
+<details>
+<summary>Answer</summary>
+
+The API answers `409` (the version changed). The page shows the API's sentence, reads the week again (now
+`approved`, with who decided and when), hides the buttons and refreshes the list.
+
+</details>

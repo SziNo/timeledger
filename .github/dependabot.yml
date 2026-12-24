@@ -28,6 +28,18 @@ updates:
       docker:
         patterns: ["*"]
 
+  # The images of the local stack (compose.yaml). KeycloakIT and TestDatabase pin the same
+  # Keycloak and PostgreSQL images: an update here is copied there in the same pull request.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      docker-compose:
+        patterns: ["*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

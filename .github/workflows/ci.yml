@@ -60,6 +60,9 @@ jobs:
         env:
           GIT_COMMIT: ${{ github.sha }}
         run: apps/api/scripts/smoke-test.sh timeledger-api:ci "${GIT_COMMIT::7}"
+      # The local stack of compose.yaml with this image: order, sign-in, a restart, an IdP outage.
+      - name: Compose check
+        run: scripts/compose-check.sh timeledger-api:ci
 
   lint:
     name: lint
@@ -82,6 +85,8 @@ jobs:
       - name: zizmor
         run: uvx zizmor@1.33.1 --offline .
       - name: shellcheck
-        run: shellcheck apps/api/scripts/*.sh
+        run: shellcheck apps/api/scripts/*.sh scripts/*.sh
+      - name: compose.yaml
+        run: docker compose config --quiet
       - name: Prettier (Markdown, YAML, JSON)
         run: npx --yes prettier@3.10.3 --check .

@@ -218,3 +218,17 @@ wrong.
   Locally the browser tests ran in Playwright's own image (same version); CI installs the libraries (`--with-deps`).
 - **For Szino:** the new CI jobs `frontend` and `frontend-e2e` are not required checks until they are added to the
   ruleset.
+
+## A6b: the week view
+
+- **Done alone:** the calendar and duration helpers, the week page, the unit and browser tests, 15 mutations, the CI
+  cache of the Maven Wrapper (asked by Szino during the phase).
+- **Went wrong, and found:**
+  - the entry form opened below the table, out of sight; seen only on a screenshot of the running app, not in a test;
+  - a loop variable named `day` inside a `day` loop; renamed before it caused confusion;
+  - two mutations survived (a time zone without summer time, a zone east of UTC). I first thought one time zone was
+    enough;
+  - a mutation I wrote was wrong (it gave the right date by chance); I rewrote it rather than count it as caught.
+- **Unsure:** `en-GB` as the one interface locale is my choice; a tenant setting for it would be a later decision.
+- **Checked:** the Maven copy is used without the network, on a fresh builder with the network off; without it, the
+  step failed.

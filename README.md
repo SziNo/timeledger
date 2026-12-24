@@ -28,8 +28,8 @@ Work in progress, built phase by phase. Each phase is one reviewed pull request.
 | A4b   | time entries, the week view, rounding, copy last week                                 | in review   |
 | A5a   | submitting, withdrawing, approving and rejecting weeks                                | done        |
 | A5b   | reports and the CSV export                                                            | done        |
-| A6a   | the frontend frame: Angular, the sign-in, the menu, OpenAPI types and the drift check | in review   |
-| A6b   | the week view                                                                         | not started |
+| A6a   | the frontend frame: Angular, the sign-in, the menu, OpenAPI types and the drift check | done        |
+| A6b   | the week view                                                                         | in review   |
 | A7    | frontend: approvals, reports, admin pages, audit log                                  | not started |
 | A8    | full `docker compose`, complete CI, CSP measured in a browser                         | not started |
 | A9    | wrap-up and the "Before the platform" list                                            | not started |

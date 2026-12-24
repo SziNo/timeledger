@@ -204,7 +204,7 @@ at a time. These are the results. Each one names the rejected alternatives.
 | A5a   | submitting, withdrawing, approving and rejecting weeks                                                          |
 | A5b   | the reports (per project, person, week; by state) and the CSV export                                            |
 | A6a   | the frontend frame, the OIDC login, the menu, **OpenAPI type generation and the drift check**, npm Dependabot   |
-| A6b   | the week view                                                                                                   |
+| A6b   | the week view; the Maven Wrapper's download cached in CI                                                        |
 | A7    | approvals, reports with a chart, the admin pages, the audit log, a kind 429                                     |
 | A8    | the full `docker compose`, the rest of CI, the CSP measured in a browser                                        |
 | A9    | wrap-up and the "Before the platform" list                                                                      |
@@ -1822,4 +1822,137 @@ if (signedIn || Object.keys(redirect).length === 0) {
 } else {
   sessionStorage.setItem(MemoryStorage.PREFIX + key, JSON.stringify(redirect));
 }
+```
+
+## A6b: the week view
+
+### What was built
+
+- `/week` and `/week/:weekStart`: the member's week, day by day: the entries, the day and week totals, the week's
+  state and the reviewer's comment; add, change and delete an entry; copy the previous week; submit and withdraw.
+- `src/app/week/calendar.ts`: "today" in the tenant's time zone, the week from the tenant's first day, date arithmetic
+  on `YYYY-MM-DD` strings in UTC, `Intl` formats with one locale.
+- `src/app/week/duration.ts`: `1:30`, `1.5`, `1,5`, `90m` to minutes, and minutes to `7:30`.
+- `TenantService` (`GET /api/tenant`, readable by every member), `WeekApi`, problem texts from `problem+json`.
+- A browser test against the whole local stack: a member adds an entry (`0:20`, rounded by the API to `0:15`), the total
+  grows, the entry is deleted.
+- **CI:** the Maven Wrapper's Maven is cached (see below).
+
+### Why: the decisions
+
+Decided for A6 (Szino): an English interface with `Intl` formats; the first day of the week from the tenant setting, not
+the browser locale; "today" and "the future" in the tenant's time zone; a unit test with a browser in another time
+zone.
+
+Found while building, decided by best practice:
+
+- **Dates are strings, not `Date` objects.** A `Date` is an instant, and every getter reads it in the browser's time
+  zone, so a date could move by a day. Dates stay `YYYY-MM-DD`; arithmetic uses `setUTCDate` and formats use
+  `timeZone: 'UTC'`. Rejected: a date library (`date-fns-tz`, Luxon: about 20–70 kB for three functions that `Intl`
+  already has); the `Temporal` API (not in every browser the users have yet).
+- **"Another time zone" in a unit test:** the tests run in Node, which reads `TZ` again when it changes. The spec sets
+  it to Kiritimati (UTC+14, the browser already on the next day), and to Budapest (summer time) and Los Angeles (west
+  of UTC) for one test each; the first assertion of each checks that the time zone took effect, so the test cannot
+  pass by accident. Rejected: a `TZ=` in the npm script (a plain `ng test` would then prove nothing, silently).
+- **One interface locale, `en-GB`**: day-month order and a 24-hour clock for European users, and English words.
+  Rejected: the browser's locale (an English page with Hungarian day names); `en-US` (month first).
+- **No week after the current one:** the API refuses entries after the end of this week, so "Next" stops there.
+- **Who may change what stays the API's decision.** The page hides the buttons that would fail (`editable`, the state),
+  and the API checks it again. A `409` of type `stale` reloads the week; any other refusal shows the API's detail and
+  its field messages.
+- **The entry form opens in the day's row**, not below the table: on a laptop screen the form at the end was out of
+  sight (seen on a screenshot of the running app).
+- **Every page is loaded on demand** (`loadComponent`). With the Material form fields the first load grew to 777 kB,
+  over the 700 kB warning budget. Now it is 605 kB; the week page is its own chunk of 176 kB. The budget stays.
+  Rejected: raising the budget again. With autoCsp, `'strict-dynamic'` should let a chunk that a trusted script loads
+  run. Not measured yet: the browser tests use `ng serve`, a development build without the CSP. A8 measures the
+  production build in a browser.
+- **The browser tests now need the whole stack** (`docker compose up`), as the week test needs the API with the demo
+  data. In CI, the `frontend-e2e` job builds the API image first (with the cached Maven), and compose uses it.
+
+**The Maven Wrapper's download is cached in CI** (Szino's request). It failed twice in CI: once as a `429` (#12),
+once as a failed `wget` (#14). Both times only a rerun helped. Now `~/.m2/wrapper` is kept with `actions/cache`,
+keyed by the hash of `maven-wrapper.properties`, so one wrapper version is downloaded once, not in every job. In the
+`backend` job `mvnw` uses it directly.
+
+The Docker build already had a BuildKit cache mount on `/root/.m2`, and the wrapper's Maven lands there too:
+`MAVEN_USER_HOME` is `$HOME/.m2` by default. But a fresh GitHub runner starts with an empty BuildKit cache, so that
+mount helps only on a developer's machine. So the `image` and `frontend-e2e` jobs pass the cached copy into the build
+with `--build-context mvnw-dists=$HOME/.m2/wrapper/dists`. The Dockerfile has an empty `mvnw-dists` stage of that
+name, so a local `docker build` without the flag downloads as before.
+
+Tested on a fresh builder with the network off for that step:
+
+- with the copy, `mvnw` started Maven 3.10.3;
+- without it, `mvnw` tried to download and failed.
+
+Rejected: a layer cache in GitHub's cache (`cache-to type=gha`): it needs another action and exports every layer. Not
+taken now: caching `~/.m2/repository` too. The `429` of #12 came from the wrapper download; the dependencies have not
+failed so far.
+
+### Deviations from the plan
+
+- The browser tests need the whole local stack now, not only Keycloak.
+- The CI cache of the Maven Wrapper (Szino's request during the phase).
+
+### Results
+
+- Frontend: lint, type check, 31 unit tests, the drift check, the production build with its CSP (first load 605 kB),
+  3 browser tests against the local stack: all exit 0.
+- Seen failing: 15 mutations, each caught by a unit test:
+
+  | Mutation                                                 | Failing test            |
+  | -------------------------------------------------------- | ----------------------- |
+  | "today" from the browser clock / without the tenant zone | `calendar.spec` (each)  |
+  | the week always starts on Monday                         | `calendar.spec`, page   |
+  | days counted on the local clock                          | `calendar.spec` (*)     |
+  | dates formatted in the browser's zone                    | `calendar.spec` (*)     |
+  | "Next" allowed in the current week                       | `week-page.spec`        |
+  | no week normalisation of a mid-week date                 | `week-page.spec`        |
+  | edit buttons in a locked week                            | `week-page.spec`        |
+  | "Submit" offered for a submitted week                    | `week-page.spec`        |
+  | no reload after `stale` / `stale` not recognised         | `week-page.spec` (each) |
+  | more than 24 hours accepted / the decimal comma not read | `duration.spec` (each)  |
+  | the note not trimmed / the version not sent              | `week-page.spec` (each) |
+
+  (*) Kiritimati has no summer time and is east of UTC, so these two first survived. The Budapest and Los Angeles cases
+  were added for them. A first "browser clock" mutation (a date at noon) gave the right day by chance; it was rewritten
+  to really use the browser's date.
+
+### The code, with its comments
+
+"Today" in the tenant's time zone (`calendar.ts`):
+
+```ts
+/** The date in {@code timeZone} at the instant {@code now}. */
+export function todayIn(timeZone: string, now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  ...
+}
+
+/** {@code days} later (or earlier): counted in UTC, so no daylight saving change moves it. */
+export function addDays(date: string, days: number): string {
+  const utc = toUtc(date);
+  utc.setUTCDate(utc.getUTCDate() + days);
+  return utc.toISOString().slice(0, 10);
+}
+```
+
+The cached Maven in the image build (`Dockerfile`):
+
+```dockerfile
+# Empty here: mvnw downloads Maven itself. CI passes its cached copy instead
+# (--build-context mvnw-dists=~/.m2/wrapper/dists), ...
+FROM scratch AS mvnw-dists
+...
+RUN --mount=type=cache,target=/root/.m2 \
+    --mount=type=bind,from=mvnw-dists,target=/mvnw-dists \
+    mkdir -p /root/.m2/wrapper/dists \
+ && cp -a --update=none /mvnw-dists/. /root/.m2/wrapper/dists/ \
+ && ./mvnw --batch-mode --quiet dependency:go-offline
 ```

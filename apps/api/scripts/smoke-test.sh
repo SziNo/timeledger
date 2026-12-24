@@ -13,7 +13,12 @@ set -euo pipefail
 image=${1:?usage: smoke-test.sh <image> [expected-commit]}
 expected_commit=${2:-}
 
-postgres_image="postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579"
+# The PostgreSQL image of the local stack (apps/compose.yaml), the one place where it is pinned.
+postgres_image=$(sed -n 's/^ *image: *\(postgres[:@][^ ]*\) *$/\1/p' "$(dirname "$0")/../../compose.yaml" | sort -u)
+if [[ ! "$postgres_image" =~ ^postgres:[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
+  echo "apps/compose.yaml must name exactly one PostgreSQL image, pinned by digest: $postgres_image" >&2
+  exit 1
+fi
 suffix="$$"
 network="tl-smoke-$suffix"
 db="tl-smoke-db-$suffix"

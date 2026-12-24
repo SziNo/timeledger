@@ -55,8 +55,8 @@ updates:
       web-edge:
         patterns: ["*"]
 
-  # The other images of apps/compose.yaml (PostgreSQL). TestDatabase pins the same PostgreSQL image:
-  # an update here is copied there in the same pull request (the backend's tests read only apps/api).
+  # The other images of apps/compose.yaml (PostgreSQL): the one place where PostgreSQL is pinned.
+  # TestDatabase, the smoke test and measure-startup.sh read it from there.
   - package-ecosystem: docker-compose
     directory: /apps
     schedule:

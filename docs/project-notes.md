@@ -2432,3 +2432,63 @@ FROM scratch AS maven-repo
     --mount=type=bind,from=maven-repo,target=/maven-repo \
  && cp -a --update=none /maven-repo/. /root/.m2/repository/ \
 ```
+
+## After A9: one PostgreSQL pin
+
+The last app pull request before the platform repository.
+
+### What and why
+
+- **`TestDatabase` reads the PostgreSQL image (tag and digest) from `apps/compose.yaml`,** as `KeycloakIT` reads the
+  Keycloak image from its Dockerfile. Until now it was pinned twice, and a Dependabot update of `apps/compose.yaml` had
+  to be copied by hand. A9 moved the compose file into `apps/`, so the tests may read it.
+- **The smoke test and `measure-startup.sh` read it there too:** they had a third and fourth copy, which Dependabot
+  never updated.
+- **`measure-startup.sh` could not start the app any more:** since A3 the identity provider's settings are
+  required, and the script did not pass them, so it waited for `/healthz` until its timeout. I found this when I ran it
+  for this change. It now passes invented `idp.example.com` values: the keys are read only at the first token.
+- **The reader refuses** no PostgreSQL image, one without a digest, and two different ones (the `postgres` and
+  `db-bootstrap` services must agree). The scripts have the same guard.
+- Rejected: a YAML anchor for the two services. Dependabot updates every line of the file anyway, and the reader
+  checks that they agree.
+- **`CLAUDE.md` closes the repository:** further work happens in `timeledger-cloud-native`; app changes are made here
+  and taken over with `git archive` of `apps/`.
+
+### Results
+
+- `TestDatabaseTest` (4 tests). Seen failing, with the Java test and the script guard each:
+  - `db-bootstrap` given another digest;
+  - the `postgres` service without its digest.
+- The start, measured again with the fixed script (image of this branch, 768 MiB):
+
+  | CPUs | Runs | healthz ms (median / worst) | Spring start ms (median / worst) | Working set MiB (start / load) |
+  | ---- | ---- | --------------------------- | -------------------------------- | ------------------------------ |
+  | 0.5  | 5    | 14899 / 18009               | 12549 / 14306                    | 205 / 212                      |
+  | 0.5  | 2    | 14381 / 16111               | 11858 / 13390                    | 204 / 219                      |
+  | 1    | 3    | 6644 / 6739                 | 5410 / 5592                      | 207 / 220                      |
+
+  It is slower than A1b (12.5 / 13.7 s at 0.5 CPU), which measured the app before the identity provider and the
+  business endpoints. By A1b's rule (twice the worst start of all runs), the `startupProbe` on the platform list grows
+  from 30 s to 40 s (`failureThreshold: 20`). Rejected: keeping 30 s. 18 s leaves less than a margin of two, and the
+  numbers drift between sessions (A1b).
+
+- `apps/scripts/e2e.sh` failed once: in `admin-changes.spec.ts` the "Add a person" list stayed empty (no option within
+  30 s), as if the members had not loaded. The next two runs passed (8/8). The trace was lost, because my clean-up
+  removed `test-results/` after the run. This change does not touch the frontend or the API code. It is not fixed;
+  it is written down so the platform repository can watch for it.
+- The exit codes of every check are in the pull request.
+
+### The code, with its comments
+
+```java
+/** The one pinned PostgreSQL image of a compose file; refuses none, an unpinned one, or two. */
+static String postgresImage(String compose) {
+  Matcher matcher = POSTGRES.matcher(compose);
+  List<String> images = matcher.results().map(match -> match.group(1)).distinct().toList();
+  if (images.size() != 1 || !PINNED.matcher(images.getFirst()).matches()) {
+    throw new IllegalStateException(
+        "apps/compose.yaml must name exactly one PostgreSQL image, pinned by digest: " + images);
+  }
+  return images.getFirst();
+}
+```

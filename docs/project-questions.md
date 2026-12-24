@@ -848,3 +848,15 @@ it removes an old one, and no CPU limit, so a new pod can use spare CPU while it
 `docs/before-the-platform.md`.
 
 </details>
+
+## After A9: one PostgreSQL pin
+
+1. Why may `TestDatabase` read `apps/compose.yaml` now, when A3 rejected `KeycloakIT` reading the compose file?
+
+<details>
+<summary>Answer</summary>
+
+In A3 the compose file was in the repository root, outside `apps/`, which the platform repository does not get. A9
+moved it to `apps/compose.yaml`, so reading it stays inside `apps/`, and the CI check of `apps/` agrees.
+
+</details>

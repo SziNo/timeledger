@@ -1,0 +1,57 @@
+# Timeledger
+
+Time tracking for teams, as a multi-tenant SaaS. Several companies ("tenants") share one deployment. Their people log
+the hours they spend on projects, submit a weekly timesheet, a manager approves or rejects it, and the reports show
+where the time went.
+
+The app exists to show a platform (an EKS platform built from a template). Its main point: **one company never sees
+another company's data**, enforced in three independent places:
+
+1. **The identity provider** issues a token that carries the user's tenant.
+2. **The gateway** checks the token before a request reaches the app (on the platform, not in this repository).
+3. **The database** refuses rows of another tenant with PostgreSQL row-level security, even if the app's code had a
+   bug.
+
+## Status
+
+Work in progress, built phase by phase. Each phase is one reviewed pull request.
+
+| Phase | What                                                                   | Status      |
+| ----- | ---------------------------------------------------------------------- | ----------- |
+| A0    | the repository, the docs                                               | in review   |
+| A1    | backend skeleton, Dockerfile, minimal CI, ruleset checks               | not started |
+| A2a   | data model, Flyway, row-level security, the two roles, isolation tests | not started |
+| A2b   | the demo data generator and `seed-demo`                                | not started |
+| A3    | sign-in, Keycloak, tenant from the token, memberships and roles        | not started |
+| A4    | projects, time entries, members, tenant settings, the audit log        | not started |
+| A5    | timesheets, reports, CSV export                                        | not started |
+| A6    | frontend frame: Angular, OIDC login, week view, OpenAPI types          | not started |
+| A7    | frontend: approvals, reports, admin pages, audit log                   | not started |
+| A8    | full `docker compose`, complete CI, CSP measured in a browser          | not started |
+| A9    | wrap-up and the "Before the platform" list                             | not started |
+
+## Stack
+
+- Backend: Java 25, Spring Boot 4.2, Spring Security (OAuth2 resource server), Spring Data JPA, Flyway, Maven.
+- Database: PostgreSQL 18.
+- Identity: any OpenID Connect provider (Keycloak locally, Amazon Cognito on the platform).
+- Frontend: Angular 22, Angular Material.
+
+## Layout
+
+```text
+apps/api/        the backend (one Dockerfile)        (from A1)
+apps/frontend/   the Angular app                      (from A6)
+docs/            brief, notes, questions, the log
+```
+
+## Documentation
+
+- [`docs/project-brief.md`](docs/project-brief.md): the brief the project started from.
+- [`docs/project-notes.md`](docs/project-notes.md): what was built, why, and how, phase by phase.
+- [`docs/project-questions.md`](docs/project-questions.md): check questions about each phase.
+- [`docs/claude-code-log.md`](docs/claude-code-log.md): the honest log of the work with Claude Code.
+
+## License
+
+[MIT](LICENSE)

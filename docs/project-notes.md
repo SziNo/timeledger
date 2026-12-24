@@ -1,0 +1,297 @@
+# Project notes
+
+What was built, why, how it works, and the results, phase by phase. The brief is
+[`project-brief.md`](project-brief.md); where these notes and the brief differ, these notes are the later word.
+
+## Decisions made before A0
+
+Before the repository existed, Szino and Claude Code went through section 10 of the brief ("How to start") one topic
+at a time. These are the results. Each one names the rejected alternatives.
+
+### Name and versions
+
+- The app is **Timeledger**, the repository `SziNo/timeledger`, public.
+- The brief was checked against the versions available in December 2026:
+  - **Java 25**: still the latest LTS. Kept.
+  - **Spring Boot 4.2.x** instead of "Spring Boot 4": 4.2.0 came out in November 2026, and 4.0 leaves open-source
+    support soon.
+  - **Angular 22**: the latest major. Angular now ships one major a year; 23 is due in June 2027.
+  - **PostgreSQL 18**, although **PostgreSQL 19** came out in November 2026. The tests must use the same major
+    version as production, and a new major usually reaches RDS some months after its release. Moving to 19 is on the
+    "Before the platform" list, to be checked against RDS then.
+- **JDK 25 (Temurin)** is installed locally with SDKMAN. Maven is not installed globally: the Maven wrapper (`mvnw`)
+  runs it. CI uses `setup-java` with the same version; the image is built in a multi-stage Docker build.
+
+### Users, tenants and roles (brief 4.2)
+
+- **One user belongs to one tenant.** The token carries one tenant claim. Known limitation: a person who works for
+  two companies needs two accounts.
+- **Roles nest:** admin can do all a manager can, a manager all a member can. Everyone logs their own time and submits
+  their own week.
+- **Linking an `add-member` membership to a person.** The operator adds a member by e-mail before the person has ever
+  signed in. At the first sign-in the membership is linked to the token's `sub`:
+  - the e-mail comparison ignores case;
+  - the link is made only once, while the membership's `sub` is empty, and is never overwritten;
+  - if the token says `email_verified=false`, the answer is a clear problem+json error, and no user is created
+    silently. Otherwise someone could take over a membership with an unverified e-mail address.
+  - The demo users in the local Keycloak realm have `emailVerified: true`.
+- **Who approves a week.** A timesheet is a whole week of one person, often across several projects led by different
+  managers. Three options were compared:
+  1. each project lead approves their part, and the week is approved when all parts are (exact, but complex);
+  2. **each member has one approver, who decides on the whole week (chosen)**;
+  3. any lead of a project in the week may approve the whole week (vague about responsibility).
+
+  The rules of option 2, each with a test:
+  - the approver is a manager or an admin of the same tenant;
+  - nobody approves their own week (a manager's week is decided by someone else);
+  - an admin can always approve (the fallback);
+  - if the approver's membership ends, the field is cleared and the week goes to the admins;
+  - the approver sees the whole week, including the rows of projects they do not lead, because they decide on the
+    whole week.
+
+- **A sole admin's week.** In a tenant with one admin who is also the only manager, nobody can approve that admin's
+  week. This stays a **known limitation**, and the UI says so. The UI also warns when an admin saves a change after
+  which someone has no possible approver. Every demo tenant has at least two admins or managers. Rejected: letting
+  the sole admin approve their own week (a loophole); not asking admins to submit (inconsistent reports).
+- **Who sees which report:** a member sees their own hours; a manager sees the projects they lead and the weeks of the
+  people they approve; an admin sees everything. One central service applies the scope, with a test per role.
+
+### Features (brief 4.3)
+
+- **Rounding of minutes** happens when an entry is saved, and the rounded value is stored, so what a member sees is
+  what is approved. If a tenant changes the rule later, old weeks (and above all approved weeks) are never
+  recalculated.
+- **The first day of the week** can be changed only until the tenant's first submitted timesheet; after that the field
+  is locked and the UI explains why. Rejected: storing the first day on each timesheet and allowing weeks of mixed
+  shape (too many edge cases). The **time zone** and the **rounding** can be changed any time: an entry's date is a
+  plain `date` with no time, so the time zone only decides which day is "today".
+- **Time entry rules:** 1 to 1440 minutes; at most 24 hours in total per day; a date in the future only up to the end
+  of the current week; a note of at most 500 characters. "Today" and "the future" follow the tenant's time zone.
+  Entries of a submitted or approved week are read-only, unless the week was rejected. Every invalid input gets a
+  problem+json answer with errors per field.
+- **The 24-hour limit under concurrency.** Two saves at the same moment could each pass the check and together go over
+  24 hours. So the week's timesheet row is locked before the check: the first entry of a week creates a `draft`
+  timesheet with `INSERT ... ON CONFLICT DO NOTHING`, then every save takes `SELECT ... FOR UPDATE` on it. A test
+  runs two saves in parallel and proves they cannot exceed the limit together.
+- **A member taken off a project, or an archived project:** the old entries stay visible, but no new entries can be
+  made. "Copy last week's rows" skips those projects (the UI says which ones) and never overwrites existing entries.
+- **A deactivated member** gets a clear 403 at sign-in; their history stays. Their submitted weeks can still be
+  decided by their approver.
+- **The audit log is append-only, enforced by the database:** the app role has only `SELECT` and `INSERT` on the audit
+  table, no `UPDATE`, `DELETE` or `TRUNCATE`. A test tries all three. The id is an `IDENTITY` column, which needs no
+  grant on its sequence (checked on PostgreSQL 18; a `bigserial` column would need `USAGE`).
+- **CSV injection:** a text cell (a name, a project, a note) that starts with `=`, `+`, `-`, `@`, a tab or a carriage
+  return gets a leading `'`. Numbers and dates are never changed, otherwise a negative number would break. Quoting
+  follows RFC 4180, the file starts with a UTF-8 BOM so Excel opens it correctly. The tests cover both kinds of cell.
+
+### The demo data (brief 4.4)
+
+- **Determinism.** `seed-demo --anchor-week=<a Monday>` builds the data around an anchor week; the default is the
+  current week. The same seed and the same anchor give a byte-identical result: one seeded `Random`, every loop over a
+  sorted collection (never a `HashMap`'s order), and the audit timestamps computed from the anchor, never from
+  `now()`. The tests use a fixed anchor and compare a checksum. Rejected: a fixed date range (the demo would look old
+  after a few months).
+- **Three tenants, 13 weeks** (one quarter, about 12,000 entries):
+
+  | Tenant                     | Domain                    | People | Admins | Managers | Members |
+  | -------------------------- | ------------------------- | ------ | ------ | -------- | ------- |
+  | Lindqvale Ltd              | `lindqvale.example.com`   | 8      | 2      | 1        | 5       |
+  | Brackenmoor Consulting Ltd | `brackenmoor.example.com` | 25     | 2      | 4        | 19      |
+  | Quorrel Engineering Ltd    | `quorrel.example.com`     | 60     | 3      | 8        | 49      |
+
+  The company names are invented and checked to resemble no known brand (a web search before A2). "Northwind" was
+  rejected: it is the name of Microsoft's sample database. People's names are invented from fixed lists. The tenant
+  UUIDs come from the seed.
+
+- **Holidays are the Hungarian public holidays**: 1 January, 15 March, Good Friday, Easter Monday, 1 May, Whit Monday,
+  20 August, 23 October, 1 November, 25 and 26 December (Easter and Whitsun computed). **24 December is a day off in
+  the generator as a demo simplification, not a legal claim.** The Saturdays that are made working days to bridge a
+  holiday are left out: a **known simplification**. There are some overtime weeks and some days of leave.
+- **The weeks' states:** most older weeks approved; some rejected, then resubmitted and approved; a few rejected and
+  still open; last week submitted and waiting; the current week a draft. The generator writes the matching audit rows.
+- **The Keycloak realm is generated** by the same generator (in A3), committed, and a test compares the file with the
+  generator's output, so the two cannot drift apart. All demo users share one documented demo password; the README
+  names an admin, a manager and a member per tenant. The demo password and the realm import exist only in the local
+  compose. The `tenant_id` attribute in Keycloak's user profile can be viewed by the user but **edited only by an
+  admin**; otherwise a user could change their own tenant in the account console. A test tries to change it through
+  the account API and must fail.
+- **`seed-demo` writes only into an empty database**; if the demo tenants exist it stops with a clear error. Locally
+  the reset is `docker compose down -v`. Rejected: a `--replace` switch (it would need deletes, which clash with the
+  append-only audit log and the split of the database roles).
+- **Which role writes.** The tenant rows are written on the operator path (details in A2a); everything else is written
+  by the app role through `TenantContext.runAs(tenantId)`, so the seed itself goes through row-level security.
+
+### Stack decisions (brief section 8)
+
+- **Maven with the Maven wrapper.** Maven is more common in the companies Szino applies to, and a `pom.xml` is easy to
+  review. Maven has no lock file, so: the Spring Boot BOM at a fixed version, every plugin version written out, and
+  the `maven-enforcer-plugin` with `requireJavaVersion`, a ban on version ranges and SNAPSHOT dependencies, and
+  `dependencyConvergence`. Rejected: Gradle (a version catalog and dependency locking are stronger, but the Kotlin DSL
+  needs more explanation in a review).
+- **JPA (Hibernate) for create, read, update, delete; `JdbcClient` with plain SQL for the reports' aggregates**, in the
+  same transaction, so row-level security applies to both. A test proves that a `JdbcClient` report runs in the same
+  transaction and sees no rows of another tenant. Rejected: jOOQ (its code generation needs a database at build time:
+  one more moving part for little gain).
+- **Setting the tenant: a custom `JpaTransactionManager`.** In `doBegin()`, right after the transaction starts, on the
+  same connection:
+
+  ```sql
+  select set_config('app.tenant_id', ?, true)
+  ```
+
+  The value comes from a `TenantContext`, which a security filter fills from the verified JWT and clears in a
+  `finally` block. Every database access runs in a transaction, so this is the one place. If anything skips it, the
+  setting is missing and the policies see **no rows**: a mistake fails closed, not open. The `true` makes the setting
+  last only until the end of the transaction, so a connection back in the pool carries nothing.
+
+  - **The trap of the empty string.** Once a session has had `app.tenant_id` set, after the transaction it reads as
+    `''`, not `NULL`, and `''::uuid` throws an error. So the policies use
+    `NULLIF(current_setting('app.tenant_id', true), '')::uuid`, with both `USING` and `WITH CHECK` (reads, and also
+    inserts and updates). A test with a one-connection pool runs a tenant's request, then a query outside a
+    transaction: 0 rows, no error.
+  - `spring.jpa.open-in-view=false`.
+  - Further tests through the real application context: inside a request `current_setting` equals the token's tenant;
+    with a one-connection pool a request of tenant A then one of tenant B do not leak; an ArchUnit rule allows
+    `set_config` and `app.tenant_id` in one class only.
+  - The app's database role is not the owner, not a superuser and has no `BYPASSRLS`; a test reads this from
+    `pg_roles`. Flyway runs with the owner role, only in the `migrate` command.
+  - The operator commands use the same code through `TenantContext.runAs(tenantId)`.
+  - Rejected: a hook when a connection is taken from the pool (the setting would live for the whole session, and if
+    the reset failed, it would leak to another tenant's request); a Hibernate interceptor (it does not see the
+    `JdbcClient` queries); an aspect on `@Transactional` (skipped by a forgotten annotation or a call inside the same
+    class).
+
+- **Tokens in the frontend: in memory, renewed with rotating refresh tokens.** The library is `angular-auth-oidc-client`
+  (OpenID certified), with a custom storage that keeps the tokens in memory: no `localStorage`, no `sessionStorage`.
+  A short access token (about 5 minutes). At sign-out the refresh token is revoked. The identity provider goes into the
+  CSP's `connect-src`. The cost: a page reload loses the tokens and makes a quick redirect to the identity provider,
+  which still has a session, so no password is asked. Rejected: `sessionStorage` (survives a reload, but an XSS reads
+  it just as well); silent renewal in an iframe (unreliable since browsers block third-party cookies, and it needs
+  `frame-src`). **Open point: a backend-for-frontend** (tokens kept by a server component, the browser holds only an
+  `httpOnly` cookie) is the most secure next step; it was not chosen because it adds state to the backend and changes
+  the "static frontend, JWT at the gateway" design. Whether Cognito supports refresh token rotation is on the "Before
+  the platform" list.
+- **No API versioning:** the API lives under `/api`, with one client in the same repository and an OpenAPI drift check
+  in CI. The frontend (S3) and the backend (EKS) deploy separately, so the rule is **expand/contract**: every change is
+  backward compatible with the version still running. The same rule holds for **database migrations**, because
+  `migrate` runs while the old pods still serve. Rejected: `/api/v1` (only decoration with one client; it can be added
+  later if ever needed).
+- **The image: a multi-stage build, the final choice measured in A1.** Four variants are measured for size and start
+  time: `eclipse-temurin:25-jre` and a `jlink` runtime on a distroless base, each with and without Java 25's AOT cache.
+  - The AOT cache's training run happens during the build, without a database: `-Dspring.context.exit=onRefresh`,
+    Flyway off, `hibernate.boot.allow_jdbc_metadata_access=false`, and therefore the dialect and the database version
+    given explicitly (for example `jakarta.persistence.database-product-version=18`).
+  - The cache is valid only with the same JDK and the same class path.
+  - Read-only root filesystem: `/tmp` is writable (an `emptyDir` on the platform). A distroless image has no shell, so
+    the probes are HTTP and the operator commands are the image's arguments.
+- **The CSP** is measured in a browser in A8. Expected: Angular adds `<style>` elements at run time, and a static S3
+  site cannot add a new nonce per request, so probably `style-src 'self' 'unsafe-inline'`; for scripts, Angular's
+  `autoCsp` computes hashes.
+- **`HEAD` requests** on `GET` routes: Spring MVC answers them like `GET` without a body. This is kept, documented and
+  tested, so `curl -I` checks tell the truth.
+
+### Phases (brief section 9, adjusted)
+
+| Phase | What                                                                                                               |
+| ----- | ------------------------------------------------------------------------------------------------------------------ |
+| A0    | the repository, `CLAUDE.md`, the docs, the protection of `main`                                                    |
+| A1    | backend skeleton, Dockerfile and the image measurements, minimal CI, required checks in the ruleset, Dependabot    |
+| A2a   | data model, Flyway, row-level security, the two roles, the isolation tests (in CI with Testcontainers)             |
+| A2b   | the generator and `seed-demo`                                                                                      |
+| A3    | sign-in, Keycloak in compose, the generated realm, tenant from the token, memberships, roles, 403s                 |
+| A4    | projects, time entries, the week view's API, **members and tenant settings**, validation, the audit log            |
+| A5    | timesheets, reports, the CSV export                                                                                |
+| A6    | the frontend frame, the OIDC login, the week view, **OpenAPI type generation and the drift check**, npm Dependabot |
+| A7    | approvals, reports with a chart, the admin pages, the audit log, a kind 429                                        |
+| A8    | the full `docker compose`, the rest of CI, the CSP measured in a browser                                           |
+| A9    | wrap-up and the "Before the platform" list                                                                         |
+
+- The backend of the members and tenant settings pages had no phase in the brief; it is in A4, before the frontend
+  pages of A7 need it.
+- A2 is split in two, so each pull request stays reviewable.
+- CI grows with every phase: each phase adds its own checks. The isolation tests, the heart of the project, run in CI
+  from A2a.
+- **Dependabot:** this repository is public on its own, so it has its own Dependabot (A1: `maven`, `github-actions`,
+  `docker`; A6: `npm`); in the platform repository only `apps/` is copied, and the platform's `dependabot.yml` takes
+  over.
+
+### "Before the platform" list, started
+
+Collected here as it grows; finished in A9.
+
+- PostgreSQL 19: check whether RDS offers it, then move the tests and the compose file together.
+- Cognito: does it rotate refresh tokens?
+- Cognito: the custom tenant attribute must not be writable by the app client.
+
+## A0: the repository
+
+### What was built
+
+- A git repository with `main` holding one empty commit; everything else arrived through the A0 pull request.
+- The brief moved to `docs/project-brief.md` byte for byte, then two formatting faults fixed in a separate commit:
+  - in section 4.1 Prettier had turned "Authorization Code + PKCE" into a list item ("Code - PKCE"), because the `+`
+    stood at the start of a line;
+  - in section 9 one table row had extra padding, so the brief did not pass `prettier --check`.
+
+  The brief is **not** in `.prettierignore`: it stays checked like every other Markdown file.
+
+- `CLAUDE.md`: the standing rules, short, so every session starts with them.
+- `.gitignore`, `.gitattributes`, `.editorconfig`, `LICENSE` (MIT), the `README.md` skeleton, and these three docs.
+- On GitHub: the public repository, a ruleset on `main`, squash merge only, secret scanning with push protection, and
+  Dependabot alerts and security updates.
+
+### Why
+
+- **An empty first commit on `main`.** The repository needs a `main` before a pull request can target it. With only an
+  empty commit there, all of A0 is reviewed as a pull request, and nothing reaches `main` directly. Rejected: a first
+  commit with all the files (then A0 could not be reviewed).
+- **The ruleset already in A0**, right after the first push, so `main` is never unprotected: a pull request is
+  required, force pushes and deletion are blocked. The required checks join the ruleset in A1, when CI exists.
+- **Squash merge only** keeps `main` one commit per phase. The squash message keeps the list of the branch's commit
+  messages, so the note about the brief's fix survives.
+- **`.gitignore` with Terraform and kubeconfig patterns**, although neither belongs here: cheap insurance in a public
+  repository.
+
+### How it was checked
+
+- `npx --yes prettier@3 --check` on all Markdown and YAML files.
+- `gitleaks` over the whole git history, and a search for e-mail addresses (other than the noreply address and
+  `example.com`), 12-digit numbers, ARNs, private IP addresses and token-like strings.
+- After the setup on GitHub, the security settings were read back through the API.
+
+### Results
+
+The exact exit codes and outputs are in the A0 pull request description.
+
+### The code, with its comments
+
+The brief's fix, before and after (the `+` at a line start is a list marker in Markdown, so Prettier rewrote it):
+
+```text
+before (lines 110-112 of the brief):
+  Material for the components (propose otherwise if you have a strong reason). The OIDC login with Authorization Code
+  - PKCE through a maintained, certified library. API types generated from the backend's OpenAPI document, with a drift
+    check in CI.
+
+after: "+ PKCE" no longer starts a line
+  Material for the components (propose otherwise if you have a strong reason). The OIDC login with
+  Authorization Code + PKCE through a maintained, certified library. API types generated from the backend's OpenAPI
+  document, with a drift check in CI.
+```
+
+The part of `.gitignore` that protects the public repository:
+
+```gitignore
+# Secrets and local settings: only *.example files go into git
+.env
+.env.*
+!*.example
+*.pem
+*.key
+
+# Infrastructure state (cheap insurance: no Terraform or kubeconfig belongs here)
+*.tfvars
+*.tfstate
+*.tfstate.*
+kubeconfig
+```

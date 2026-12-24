@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -31,6 +32,13 @@ public final class KeycloakLogin {
 
   /** The access token of {@code username} for {@code client}. */
   public static String accessToken(
+      String realmUrl, String client, String redirectUri, String username, String password)
+      throws IOException, InterruptedException {
+    return tokens(realmUrl, client, redirectUri, username, password).get("access_token").asString();
+  }
+
+  /** The token response of a sign-in: the access, refresh and ID tokens. */
+  public static JsonNode tokens(
       String realmUrl, String client, String redirectUri, String username, String password)
       throws IOException, InterruptedException {
     HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
@@ -98,7 +106,21 @@ public final class KeycloakLogin {
     if (tokens.statusCode() != 200) {
       throw new IllegalStateException("No tokens: " + tokens.statusCode() + " " + tokens.body());
     }
-    return JsonMapper.shared().readTree(tokens.body()).get("access_token").asString();
+    return JsonMapper.shared().readTree(tokens.body());
+  }
+
+  /** Trades a refresh token for new tokens, as the frontend does; the raw answer. */
+  public static HttpResponse<String> refresh(String realmUrl, String client, String refreshToken)
+      throws IOException, InterruptedException {
+    return HttpClient.newHttpClient()
+        .send(
+            post(
+                realmUrl + "/protocol/openid-connect/token",
+                Map.of(
+                    "grant_type", "refresh_token",
+                    "client_id", client,
+                    "refresh_token", refreshToken)),
+            body());
   }
 
   private static HttpRequest post(String url, Map<String, String> fields) {

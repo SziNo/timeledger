@@ -8,6 +8,8 @@
   "resetPasswordAllowed" : false,
   "editUsernameAllowed" : false,
   "accessTokenLifespan" : 300,
+  "revokeRefreshToken" : true,
+  "refreshTokenMaxReuse" : 0,
   "clients" : [ {
     "clientId" : "timeledger-web",
     "name" : "Timeledger web",

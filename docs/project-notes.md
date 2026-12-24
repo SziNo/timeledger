@@ -192,21 +192,22 @@ at a time. These are the results. Each one names the rejected alternatives.
 
 ### Phases (brief section 9, adjusted)
 
-| Phase | What                                                                                                               |
-| ----- | ------------------------------------------------------------------------------------------------------------------ |
-| A0    | the repository, `CLAUDE.md`, the docs, the protection of `main`                                                    |
-| A1    | backend skeleton, Dockerfile and the image measurements, minimal CI, required checks in the ruleset, Dependabot    |
-| A2a   | data model, Flyway, row-level security, the two roles, the isolation tests (in CI with Testcontainers)             |
-| A2b   | the generator and `seed-demo`                                                                                      |
-| A3    | sign-in, Keycloak in compose, the generated realm, tenant from the token, memberships, roles, 403s                 |
-| A4a   | projects, **members and tenant settings**, the audit log's API, validation, optimistic locking                     |
-| A4b   | time entries, the week view's API, rounding on save, the 24-hour limit, copy last week                             |
-| A5a   | submitting, withdrawing, approving and rejecting weeks                                                             |
-| A5b   | the reports (per project, person, week; by state) and the CSV export                                               |
-| A6    | the frontend frame, the OIDC login, the week view, **OpenAPI type generation and the drift check**, npm Dependabot |
-| A7    | approvals, reports with a chart, the admin pages, the audit log, a kind 429                                        |
-| A8    | the full `docker compose`, the rest of CI, the CSP measured in a browser                                           |
-| A9    | wrap-up and the "Before the platform" list                                                                         |
+| Phase | What                                                                                                            |
+| ----- | --------------------------------------------------------------------------------------------------------------- |
+| A0    | the repository, `CLAUDE.md`, the docs, the protection of `main`                                                 |
+| A1    | backend skeleton, Dockerfile and the image measurements, minimal CI, required checks in the ruleset, Dependabot |
+| A2a   | data model, Flyway, row-level security, the two roles, the isolation tests (in CI with Testcontainers)          |
+| A2b   | the generator and `seed-demo`                                                                                   |
+| A3    | sign-in, Keycloak in compose, the generated realm, tenant from the token, memberships, roles, 403s              |
+| A4a   | projects, **members and tenant settings**, the audit log's API, validation, optimistic locking                  |
+| A4b   | time entries, the week view's API, rounding on save, the 24-hour limit, copy last week                          |
+| A5a   | submitting, withdrawing, approving and rejecting weeks                                                          |
+| A5b   | the reports (per project, person, week; by state) and the CSV export                                            |
+| A6a   | the frontend frame, the OIDC login, the menu, **OpenAPI type generation and the drift check**, npm Dependabot   |
+| A6b   | the week view                                                                                                   |
+| A7    | approvals, reports with a chart, the admin pages, the audit log, a kind 429                                     |
+| A8    | the full `docker compose`, the rest of CI, the CSP measured in a browser                                        |
+| A9    | wrap-up and the "Before the platform" list                                                                      |
 
 - The backend of the members and tenant settings pages had no phase in the brief; it is in A4, before the frontend
   pages of A7 need it.
@@ -1686,4 +1687,139 @@ A line of the export, as the test expects it:
 
 ```text
 2026-12-08,2026-12-07,Mia,Alpha,submitted,60,1.00,"'=HYPERLINK(""http://example.com"")"
+```
+
+## A6a: the frontend frame, the sign-in and the API types
+
+A6 is split in two (Szino's decision): A6a the frame, the sign-in and the API types; A6b the week view.
+
+### What was built
+
+- `apps/frontend`: Angular 22.3 (standalone, signals, zoneless), Angular Material, ESLint, Vitest, a production build
+  with `autoCsp`.
+- The sign-in with `angular-auth-oidc-client` 22: code flow with PKCE, the tokens in memory, renewed with rotating
+  refresh tokens, revoked at sign-out; the issuer and client from `/config.json`.
+- A frame: the user and their tenant, a menu by role, placeholder pages for A6b and A7.
+- The backend's OpenAPI document (`apps/api/openapi.json`, springdoc 3.3.1) and the frontend's types from it
+  (`openapi-typescript` 7.13), with a drift check on both sides.
+- The local realm: refresh token rotation (`revokeRefreshToken`, `refreshTokenMaxReuse: 0`).
+- CI: the jobs `frontend` and `frontend-e2e`. Dependabot: npm for `apps/frontend` and `apps/frontend/tools/openapi`.
+- Tests: `MemoryStorage` (4), the interceptor (4), the menu (2), two browser tests, `OpenApiDocumentIT` (2), a
+  `404` for the document in `ApiIT`, the reuse of a refresh token in `KeycloakIT`.
+
+### Why: the decisions
+
+Decided in A0 (kept here for the reader): tokens in memory with rotating refresh tokens (not `sessionStorage`, not
+an iframe), the backend-for-frontend as an open point, no API versioning, Angular 22 with Material, Playwright and the
+CSP measurement in A8.
+
+Szino decided before the phase:
+
+- **The OpenAPI document comes from springdoc, is committed, and is not served.** A test (`OpenApiDocumentIT`) makes
+  it and compares it with the file; `-Dtimeledger.openapi.write=true` writes it. The running API returns `404` for
+  `/v3/api-docs`. Rejected: a spec written by hand (two places to keep in step); serving it on the management port
+  (an endpoint nobody on the platform needs). springdoc 3.3.x is built on Spring Boot 4.2, so no workaround was needed.
+- **`openapi-typescript`: types only**, the calls stay Angular `HttpClient` calls with Angular's interceptors.
+  Rejected: `openapi-generator` (Java, a lot of generated code to review), `ng-openapi-gen` (smaller community).
+- **An English interface with `Intl` formats.** The first day of the week from the tenant's setting and "today" in
+  the tenant's time zone, with a test in another time zone: those are used by the week view, so they come in A6b.
+- **For A6a:** a browser test that both storages are empty after signing in; refresh token rotation in the realm with a
+  test that a used refresh token is refused; the token only to the own origin, with a unit test; `autoCsp` in the
+  production build.
+
+Found while building, decided by best practice:
+
+- **What survives the sign-in redirect.** The library keeps all its data as one JSON value. Leaving the page for the
+  identity provider empties the memory, and the answer could not be checked any more. `MemoryStorage` keeps four
+  values in `sessionStorage` for that one page load (the state, the nonce, the PKCE code verifier and the provider's
+  public endpoints) and removes them when the tokens arrive. Rejected: everything in `sessionStorage` (the library's
+  default; the tokens would be there); a sign-in in a popup (blocked by browsers, worse on phones).
+  This is the one exception to the "no browser storage" rule, and why it is allowed: during the redirect only these
+  four short-lived values (state, nonce, PKCE verifier, endpoints) live in `sessionStorage`, never a token, and they
+  are removed as soon as the tokens arrive.
+- **The sign-in is checked before the first navigation** (`provideAppInitializer` with `checkAuth()`). Found by the
+  browser test: with `checkAuth()` in the component, the route guard ran first, saw nobody signed in and sent the
+  browser back to Keycloak, in a loop.
+- **The token interceptor is our own**, with one rule: the same origin and a path under `/api/`. The URL is parsed with
+  `new URL`, so `https://timeledger.example.com.evil.example.com/api`, `//evil.example.com/api`, another port and
+  another scheme are all "not ours". Rejected: the library's interceptor (it matches configured URL prefixes, so a
+  wrong prefix would send the token elsewhere).
+- **Configuration at run time from `/config.json`**, so one build serves every environment (S3 + CloudFront has no
+  server to fill in variables). Rejected: Angular's `environment.ts` files (one build per environment).
+- **OpenAPI schema names and required fields.** springdoc names a schema after the simple class name, so `Members.View`
+  and `TenantSettings.View` became one schema, without an error. A nested record is now named with its outer class,
+  and two classes with one name stop the document. The JSpecify `@Nullable` sits on the type, where the generator does
+  not look: `OpenApiConfig` marks every record field required, except the `@Nullable` ones, which may be `null`. So
+  the generated types say `comment: string | null` and `id: string`, not `id?: string`.
+- **The type generator in a package of its own** (`apps/frontend/tools/openapi`): `openapi-typescript` 7.13 (the latest,
+  February 2026) accepts only TypeScript 5, the app uses TypeScript 6. Rejected: `--legacy-peer-deps` for the whole
+  app (it switches the peer check off for everything); an npm `override` (npm resolves peers against the root, it did
+  not work).
+- **Two browser tests come now, Playwright from A8 is moved forward** for them (Szino asked for the storage test in
+  A6a). They need only Keycloak (`docker compose up keycloak`), not the API.
+- **Exact npm versions** (`save-exact`), and the lock file. Angular majors are ignored by Dependabot: a new major is an
+  `ng update`, not a bump.
+- **The bundle warning budget is 700 kB** (Material and the OIDC library: 522 kB, 115 kB compressed); the error stays
+  at 1 MB.
+
+### Deviations from the plan
+
+- Playwright moved forward from A8 for the two sign-in tests.
+- The tenant's week rules in the browser (first day, "today") go with the week view to A6b.
+
+### Results
+
+- Backend: `./mvnw -B clean verify` exit 0, 69 unit and 108 integration tests (104 + `OpenApiDocumentIT` 2, the
+  `ApiIT` 404, the `KeycloakIT` refresh). Smoke test 25 passed, `scripts/compose-check.sh` 12 passed.
+- Frontend, from `npm ci`: lint, type check, 10 unit tests, the drift check, the production build with its CSP, two
+  browser tests (twice in a row): all exit 0.
+- Seen failing:
+  - the refresh token test, before the realm change: a used refresh token got `200`;
+  - 15 mutations:
+
+  | Mutation                                             | Failing check                |
+  | ---------------------------------------------------- | ---------------------------- |
+  | the document served (`enabled: true`)                | `ApiIT`                      |
+  | a stale committed document                           | `OpenApiDocumentIT`          |
+  | simple schema names / no required fields             | `OpenApiDocumentIT` (each)   |
+  | test routes in the document                          | `OpenApiDocumentIT` (*)      |
+  | the token to any origin's `/api/` / to every request | the interceptor test (each)  |
+  | everything to `sessionStorage`                       | the `MemoryStorage` test (*) |
+  | the sign-in values kept after the sign-in            | `MemoryStorage` and browser  |
+  | the library's `sessionStorage` storage               | the browser test             |
+  | no sign-in check before the first navigation         | the browser test (the loop)  |
+  | members see "Approvals"                              | the menu test                |
+  | no `autoCsp`                                         | the build's CSP check        |
+  | edited API types                                     | `npm run api:check`          |
+
+  (*) First survived: the route test accepted any `/api/` path, and the storage test's input had no value that must
+  stay in memory. Both tests were made stricter, then caught it.
+
+### The code, with its comments
+
+The token's only way out (`api-token.interceptor.ts`):
+
+```ts
+/** Whether {@code url} goes to this origin's /api/ (relative URLs are this origin). */
+export function isOwnApi(url: string, origin: string): boolean {
+  let target: URL;
+  try {
+    target = new URL(url, origin);
+  } catch {
+    return false;
+  }
+  return target.origin === origin && target.pathname.startsWith("/api/");
+}
+```
+
+What survives the redirect, and for how long (`memory-storage.ts`):
+
+```ts
+const signedIn = data !== null && data['authzData'] !== undefined && data['authzData'] !== '';
+...
+if (signedIn || Object.keys(redirect).length === 0) {
+  sessionStorage.removeItem(MemoryStorage.PREFIX + key);
+} else {
+  sessionStorage.setItem(MemoryStorage.PREFIX + key, JSON.stringify(redirect));
+}
 ```

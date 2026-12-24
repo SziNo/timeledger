@@ -72,3 +72,13 @@ logging:
   structured:
     format:
       console: io.github.szino.timeledger.logging.JsonLogFormatter
+
+# The OpenAPI document (A6a) is made by a test and committed as apps/api/openapi.json; the
+# frontend's types are generated from that file. The running API never serves it.
+springdoc:
+  api-docs:
+    enabled: false
+  writer-with-order-by-keys: true
+  # Only the API: not /error, and not the routes that exist only in tests.
+  paths-to-match: /api/**
+  packages-to-exclude: io.github.szino.timeledger.support

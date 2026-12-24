@@ -52,6 +52,10 @@ public final class KeycloakRealm {
     realm.put("resetPasswordAllowed", false);
     realm.put("editUsernameAllowed", false);
     realm.put("accessTokenLifespan", 300);
+    // Refresh token rotation (A6a): every refresh gives a new refresh token, and a used one is
+    // refused. The frontend keeps its tokens in memory and renews them with the refresh token.
+    realm.put("revokeRefreshToken", true);
+    realm.put("refreshTokenMaxReuse", 0);
     realm.put("clients", List.of(client()));
     realm.put(
         "components", ordered("org.keycloak.userprofile.UserProfileProvider", List.of(profile())));

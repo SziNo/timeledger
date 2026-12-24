@@ -519,3 +519,36 @@ manager's week is decided by their own approver or an admin. The only admin of a
 at all; the API says so with `409 no-approver` when they submit.
 
 </details>
+
+## A5b: reports and the CSV export
+
+1. A note says `=HYPERLINK("http://example.com")`. What is in the CSV, and why?
+
+<details>
+<summary>Answer</summary>
+
+`"'=HYPERLINK(""http://example.com"")"`. The leading `'` makes a spreadsheet show the cell as text instead of running
+it as a formula (CSV injection). Then the cell is quoted because it has quotes, and each quote is doubled (RFC 4180).
+
+</details>
+
+2. Why does a cell `-15` in the `minutes` column get no `'`, when a note `-15` does?
+
+<details>
+<summary>Answer</summary>
+
+The guard is for text a person typed. A number column is made by the server from a number: it cannot carry a
+formula, and a `'` would turn a real number into text that no longer adds up. (Minutes are never negative here, but
+the rule is about the kind of cell, and `CsvTest` checks it with `-15`.)
+
+</details>
+
+3. A manager asks for a report on a project they do not lead, of a person they do not approve. What do they get?
+
+<details>
+<summary>Answer</summary>
+
+An empty report (`200`, total 0), not an error. The filters narrow inside the scope, and the scope is the same SQL
+condition for every report and export, so no filter can widen it.
+
+</details>

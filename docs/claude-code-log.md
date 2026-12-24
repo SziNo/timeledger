@@ -193,3 +193,9 @@ wrong.
 - **The A4b follow-up, done first (Szino's request):** the parallel 24-hour test now holds the week's row until all
   ten saves wait for it, like the A5a test (shared helper `LockWaits`). Without `FOR UPDATE` it failed three times
   out of three, now for a certain reason: nobody waits, so all ten saves read an empty day and all ten are saved.
+- **Done alone:** the report service, the scope, the CSV rules, the tests and 17 mutations.
+- **Went wrong, and found:**
+  - the SQL was glued from text blocks, which drop the trailing space: `sum(e.minutes)::intfrom ...`, a 500 in every
+    test. The parts are now joined with line breaks;
+  - one fix script stopped at its third replacement (the formatter had changed the text), and the tests ran on the
+    old code. Seen from the unchanged failures; fixed and checked that the change applied.

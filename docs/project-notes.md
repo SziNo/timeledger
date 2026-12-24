@@ -897,7 +897,7 @@ void aDataMigrationAsTheOwnerWithoutATenantChangesNothing() throws SQLException 
   - Everything else goes in as the app role inside `TenantContext.runAs`, through the app's transactions, so row-level
     security checks every row.
 - The `seed-demo [--anchor-week=YYYY-MM-DD]` command, in the same image.
-- Tests: `DemoGeneratorTest` (9), `HungarianHolidaysTest` (2), `SeedDemoIT` (2). The smoke test runs `seed-demo` in the
+- Tests: `DemoGeneratorTest` (10), `HungarianHolidaysTest` (2), `SeedDemoIT` (2). The smoke test runs `seed-demo` in the
   read-only image (23 checks).
 - Dependabot: `eclipse-temurin` major versions are ignored (see below).
 
@@ -913,6 +913,11 @@ void aDataMigrationAsTheOwnerWithoutATenantChangesNothing() throws SQLException 
 - **The database gets exactly the generator's rows.** `SeedDemoIT` reads every row back as the administrator and
   formats it the same way. The checksum is the same as the generator's, and the same as the constant. This proves the
   writer too: a lost, changed or extra row would change it.
+- **The people, projects and assignments do not depend on the anchor either.** All companies' structure is made
+  first, and the weeks after it, because the weeks use a number of random values that depends on the anchor (holidays,
+  leave). The Keycloak realm of A3 is generated once from these people and must match every `seed-demo` run. A test
+  compares two anchors; it was seen failing on the first version of the generator, which made the weeks company by
+  company (found while starting A3).
 - **The tenants' ids depend only on the seed, not on the anchor.** So a second run finds the demo tenants with any
   anchor and stops with exit code 1 and a clear message. Nothing is changed; the test compares the full dump before
   and after. Rejected (D6): a `--replace` switch.
@@ -937,8 +942,8 @@ void aDataMigrationAsTheOwnerWithoutATenantChangesNothing() throws SQLException 
     before are rejected and still open; about 6 % of the older weeks were rejected, fixed the same day and then
     approved; the rest are approved.
   - The audit log has every submit, reject and approve, plus the tenant, member and project rows.
-- **The amount:** for the anchor 2026-12-21 the data is 93 people, 26 projects, 1,181 timesheets, 9,912 entries and
-  2,411 audit rows. The plan said "about 12,000 entries". The real number is lower because this quarter has three
+- **The amount:** for the anchor 2026-12-21 the data is 93 people, 26 projects, 1,181 timesheets, 9,839 entries and
+  2,401 audit rows. The plan said "about 12,000 entries". The real number is lower because this quarter has three
   holidays (23 October, 24 and 25 December) and the current week has only three days. The test allows 9,000–15,000.
 - **Invented names:** first names from a list; family names made up ("Ashcombe", "Quillane", ...); e-mail addresses on
   the `*.example.com` domains, with a number for a second person of the same name.
@@ -949,13 +954,13 @@ void aDataMigrationAsTheOwnerWithoutATenantChangesNothing() throws SQLException 
 ### Deviations from the plan
 
 - No separate plan, as agreed (D1–D7 were decided).
-- About 9,900 entries instead of "about 12,000" (see above).
+- About 9,800 entries instead of "about 12,000" (see above).
 - New: `TenantAwareJpaTransactionManager.setTenant` is public, so the owner path uses the one statement.
 - New: the Dependabot ignore rule (Szino's call on #5 is pending).
 
 ### Results
 
-- `./mvnw -B clean verify`: exit 0. 37 unit tests and 45 integration tests, 0 failures (A2a: 26 and 43).
+- `./mvnw -B clean verify`: exit 0. 38 unit tests and 45 integration tests, 0 failures (A2a: 26 and 43).
 - The generator's rules were seen failing. Each mutation was made, the tests run, and the file put back:
 
   | Mutation                                   | Failing test(s)                         |

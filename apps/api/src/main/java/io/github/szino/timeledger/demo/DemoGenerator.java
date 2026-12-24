@@ -139,6 +139,8 @@ public final class DemoGenerator {
   private final List<Timesheet> timesheets = new ArrayList<>();
   private final List<Entry> entries = new ArrayList<>();
   private final List<Audit> audits = new ArrayList<>();
+  // The weeks run after every company's people and projects exist (see build()).
+  private final List<Runnable> weeksToWrite = new ArrayList<>();
 
   private DemoGenerator(long seed, LocalDate anchor) {
     if (anchor.getDayOfWeek() != DayOfWeek.MONDAY) {
@@ -167,6 +169,10 @@ public final class DemoGenerator {
     for (int i = 0; i < COMPANIES.size(); i++) {
       company(tenantIds.get(i), COMPANIES.get(i));
     }
+    // Only now the weeks: how many random numbers they use depends on the anchor (holidays,
+    // leave), so the people, projects and assignments above never depend on it. The Keycloak
+    // realm of the demo users relies on that.
+    weeksToWrite.forEach(Runnable::run);
     return new DemoData(
         List.copyOf(tenants),
         List.copyOf(members),
@@ -275,7 +281,7 @@ public final class DemoGenerator {
       for (Project project : mine) {
         assignments.add(new Assignment(tenantId, project.id(), member.id()));
       }
-      weeks(spec, member, mine, people);
+      weeksToWrite.add(() -> weeks(spec, member, mine, people));
     }
   }
 

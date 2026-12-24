@@ -31,7 +31,7 @@ class DemoGeneratorTest {
    * The checksum of the demo data for {@link #ANCHOR}. A change to the generator changes it: update
    * it on purpose, and say so in the pull request.
    */
-  static final String CHECKSUM = "039c511b453da6d48b182cf4c398e66e6e62f19c0362f78c055e94a60707540f";
+  static final String CHECKSUM = "f89478c56418ba4d6a85f85974f627be3767166f8aa6d6438fc1703335c9209f";
 
   static final DemoData DATA = DemoGenerator.generate(DemoGenerator.SEED, ANCHOR);
 
@@ -49,6 +49,19 @@ class DemoGeneratorTest {
     assertThat(later.tenants().stream().map(Tenant::id).toList())
         .isEqualTo(DATA.tenants().stream().map(Tenant::id).toList())
         .isEqualTo(DemoGenerator.tenantIds(DemoGenerator.SEED));
+  }
+
+  @Test
+  void thePeopleAndProjectsDoNotDependOnTheAnchor() {
+    // The Keycloak realm's users are generated once and must match every seed-demo run.
+    DemoData other = DemoGenerator.generate(DemoGenerator.SEED, LocalDate.of(2027, 4, 5));
+    assertThat(
+            other.members().stream().map(m -> m.id() + " " + m.email() + " " + m.role()).toList())
+        .isEqualTo(
+            DATA.members().stream().map(m -> m.id() + " " + m.email() + " " + m.role()).toList());
+    assertThat(other.projects().stream().map(Project::id).toList())
+        .isEqualTo(DATA.projects().stream().map(Project::id).toList());
+    assertThat(other.assignments()).isEqualTo(DATA.assignments());
   }
 
   @Test

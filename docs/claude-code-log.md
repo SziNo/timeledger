@@ -97,3 +97,7 @@ wrong.
   compares the whole content, that is evidence and not luck.
 - **Unsure:** the timestamps use Budapest time through the JDK's time zone data. A future change to Hungary's rules in
   that data would change the checksum; the test would show it.
+- **A design mistake, found in time:** the first generator made each company's weeks before the next company's people,
+  so the second and third companies' people depended on the anchor week. Found while planning the Keycloak realm (A3),
+  which needs the same people for every anchor. Fixed in this pull request, with a test seen failing on the old code;
+  the pinned checksum changed on purpose.

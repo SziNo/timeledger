@@ -1734,6 +1734,9 @@ Found while building, decided by best practice:
   values in `sessionStorage` for that one page load (the state, the nonce, the PKCE code verifier and the provider's
   public endpoints) and removes them when the tokens arrive. Rejected: everything in `sessionStorage` (the library's
   default; the tokens would be there); a sign-in in a popup (blocked by browsers, worse on phones).
+  This is the one exception to the "no browser storage" rule, and why it is allowed: during the redirect only these
+  four short-lived values (state, nonce, PKCE verifier, endpoints) live in `sessionStorage`, never a token, and they
+  are removed as soon as the tokens arrive.
 - **The sign-in is checked before the first navigation** (`provideAppInitializer` with `checkAuth()`). Found by the
   browser test: with `checkAuth()` in the component, the route guard ran first, saw nobody signed in and sent the
   browser back to Keycloak, in a loop.

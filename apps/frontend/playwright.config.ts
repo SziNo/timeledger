@@ -10,6 +10,9 @@ export default defineConfig({
   forbidOnly: !!process.env['CI'],
   retries: 0,
   reporter: process.env['CI'] ? 'github' : 'list',
+  // The stack is new for every run, so the API answers its first requests cold, with half a CPU,
+  // while every worker signs in at once: measured up to 5.4 s (A8). Warm, they take 0.1-0.4 s.
+  expect: { timeout: 10_000 },
   use: {
     baseURL: 'http://localhost:8000',
     trace: 'retain-on-failure',

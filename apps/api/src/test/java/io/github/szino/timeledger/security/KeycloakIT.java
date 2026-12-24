@@ -9,10 +9,13 @@ import io.github.szino.timeledger.support.KeycloakLogin;
 import io.github.szino.timeledger.support.KeycloakRealm;
 import io.github.szino.timeledger.support.MigratedDatabase;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Base64;
@@ -44,9 +47,11 @@ import tools.jackson.databind.node.ObjectNode;
     properties = "management.server.port=0")
 class KeycloakIT {
 
-  /** The same image as in the root compose.yaml. */
-  static final String IMAGE =
-      "quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222";
+  /**
+   * The image of the local stack, read from the FROM line of {@code dev/keycloak/Dockerfile}: the
+   * one place where it is pinned (compose.yaml builds from that file too).
+   */
+  static final String IMAGE = keycloakImage();
 
   static final JsonMapper JSON = JsonMapper.builder().build();
   static final PostgreSQLContainer POSTGRES = MigratedDatabase.migrated();
@@ -185,6 +190,19 @@ class KeycloakIT {
     int start = token.indexOf('.') + 1;
     String payload = token.substring(start, token.indexOf('.', start));
     return JSON.readTree(Base64.getUrlDecoder().decode(payload));
+  }
+
+  static String keycloakImage() {
+    try {
+      return Files.readAllLines(Path.of("dev/keycloak/Dockerfile")).stream()
+          .filter(line -> line.startsWith("FROM "))
+          .map(line -> line.substring("FROM ".length()).strip())
+          .filter(image -> image.contains("@sha256:"))
+          .findFirst()
+          .orElseThrow(() -> new IllegalStateException("No pinned FROM line in the Dockerfile."));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   static String realmUrl() {

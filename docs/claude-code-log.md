@@ -149,3 +149,12 @@ wrong.
   `@Version`, all ten parallel edits returned 200.
 - **Unsure:** the parallel-edit test cannot tell which of the two checks refused each request; it proves the outcome
   (one winner, no lost update), not the path.
+
+## Keycloak 26.8.4-2 (#9, Dependabot)
+
+- Dependabot bumped Keycloak only in `compose.yaml`; `KeycloakIT` would have stayed on 26.8.3. Szino asked for one
+  place. Reading `compose.yaml` from `KeycloakIT` would break the `apps/` rule, so I asked; the pin is now
+  `apps/api/dev/keycloak/Dockerfile`, which compose builds and the test reads.
+- Checked: the digest is the tag's (`docker buildx imagetools inspect`); `KeycloakIT` ran on 26.8.4-2;
+  `scripts/compose-check.sh` 12 passed (it now builds the Keycloak image first, because it starts with
+  `--no-build`).

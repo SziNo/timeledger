@@ -28,8 +28,20 @@ updates:
       docker:
         patterns: ["*"]
 
-  # The images of the local stack (compose.yaml). KeycloakIT and TestDatabase pin the same
-  # Keycloak and PostgreSQL images: an update here is copied there in the same pull request.
+  # The Keycloak image of the local stack: pinned only in this Dockerfile, which compose.yaml
+  # builds from and KeycloakIT reads, so one update moves both.
+  - package-ecosystem: docker
+    directory: /apps/api/dev/keycloak
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      keycloak:
+        patterns: ["*"]
+
+  # The other images of compose.yaml (PostgreSQL). TestDatabase pins the same PostgreSQL image:
+  # an update here is copied there in the same pull request (apps/ cannot read compose.yaml).
   - package-ecosystem: docker-compose
     directory: /
     schedule:

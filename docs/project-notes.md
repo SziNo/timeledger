@@ -201,7 +201,8 @@ at a time. These are the results. Each one names the rejected alternatives.
 | A3    | sign-in, Keycloak in compose, the generated realm, tenant from the token, memberships, roles, 403s                 |
 | A4a   | projects, **members and tenant settings**, the audit log's API, validation, optimistic locking                     |
 | A4b   | time entries, the week view's API, rounding on save, the 24-hour limit, copy last week                             |
-| A5    | timesheets, reports, the CSV export                                                                                |
+| A5a   | submitting, withdrawing, approving and rejecting weeks                                                             |
+| A5b   | the reports (per project, person, week; by state) and the CSV export                                               |
 | A6    | the frontend frame, the OIDC login, the week view, **OpenAPI type generation and the drift check**, npm Dependabot |
 | A7    | approvals, reports with a chart, the admin pages, the audit log, a kind 429                                        |
 | A8    | the full `docker compose`, the rest of CI, the CSP measured in a browser                                           |
@@ -1455,4 +1456,129 @@ if (!open.contains(source.projectId())) {
 } else if (totals.getOrDefault(date, 0) + minutes > DAY) {
   reason = "day-full";
 }
+```
+
+## A5a: submitting, withdrawing and deciding on weeks
+
+A5 is split in two (Szino's decision): A5a the life of a week, A5b the reports and the CSV export.
+
+### What was built
+
+- `POST /api/weeks/{weekStart}/submit` and `.../withdraw`: a member's own week.
+- `GET /api/approvals`: the submitted weeks the caller may decide on.
+- `GET /api/timesheets/{id}`: a whole week with its entries, for its member, their approver and the admins.
+- `POST /api/timesheets/{id}/approve` and `.../reject`.
+- `V4__timesheet_versions.sql`: a `version` on `timesheets`.
+- `WeekCalendar`: the tenant's week rules (first day, rounding, "today"), now shared by `Weeks` and `Timesheets`.
+- Tests: `TimesheetsIT` (9).
+
+### Why: the decisions
+
+The A0 rules: one approver decides on the whole week; nobody decides on their own week; an admin can always decide
+(the fallback); a submitted or approved week is read-only; a rejected one can be changed and submitted again.
+
+Szino decided before the phase:
+
+- **A member can withdraw a submitted week** back to draft, with an audit row, but only while nobody has decided. An
+  approved or a rejected week cannot be withdrawn (tested). Rejected: no withdrawal (a typo would need a rejection
+  from someone else).
+- **An approval is final.** Reopening by an admin (with a reason and an audit row) is on the README's "Open points".
+  Rejected for now: reopening (reports that were already sent would change).
+- **Two pull requests** (A5a, A5b).
+
+Decided by best practice:
+
+- **Every change of a week is one conditional `UPDATE`**, and every change raises the version:
+
+  ```sql
+  update timesheets
+     set status = :status, decided_by = :me, decided_at = :now,
+         comment = :comment, version = version + 1
+   where id = :id and version = :version
+  returning id, week_start, status, version
+  ```
+
+  No row means the week changed since the approver read it. That covers two cases with one rule: two decisions at
+  the same moment, and a week withdrawn, changed and submitted again while the approver was looking at the old one
+  (the decision would be about something else). Both are `409 stale`. Rejected: `SELECT ... FOR UPDATE` and then
+  the checks (also right, but one more round trip, and the version is still needed for the second case).
+
+- **Submitting and withdrawing need no version**: they are the member's own actions, guarded by the state
+  (`where status in ('draft', 'rejected')`, `where status = 'submitted'`). Their `UPDATE` takes the row lock, so it
+  waits for an entry save in progress (which holds `FOR UPDATE` on the same row, A4b). No entry slips into a
+  submitted week.
+- **Only a week that has started can be submitted** (the current week too: people submit on Friday). An **empty week
+  can be submitted**: a week of leave is a finished week too.
+- **No approver, no submit** (`409 no-approver`): if the member has no active approver and there is no other active
+  admin, nobody could ever decide. This is the A0 known limitation (the only admin's week), now with a clear answer.
+- **A rejection needs a comment** (1 to 1000 characters), an approval may have one. Submitting again clears the old
+  decision on the row; the audit log keeps it.
+- **Who sees a week:** its member, their approver, the admins. Everyone else gets `404`, as for a row of another
+  tenant. **Who decides:** the approver or any admin, never the member (`403`). Plain members cannot call the
+  decision endpoints at all (`403`, role check).
+- **A deactivated member's submitted week can still be decided** (A0). Their approver is not cleared by it.
+
+### Deviations from the plan
+
+- None in scope. New: `WeekCalendar` (moved out of `Weeks`, no change in behaviour: the A4b tests are unchanged and
+  green).
+
+### Results
+
+- `./mvnw -B clean verify`: exit 0. 57 unit tests and 96 integration tests (87 + 9), 0 failures.
+- `TimesheetsIT` three times in a row: green each time.
+- `apps/api/scripts/smoke-test.sh` on a fresh image (with V4): 25 checks passed. `scripts/compose-check.sh`: 12
+  checks passed.
+- Every new rule was seen failing (16 mutations, each test run, the file put back):
+
+  | Mutation                                                     | Failing test                   |
+  | ------------------------------------------------------------ | ------------------------------ |
+  | an approved or rejected week withdrawn                       | "a decided week cannot be…"    |
+  | a future week submitted                                      | "only a started week…"         |
+  | no "someone can decide" check / the only admin counts        | "a week needs someone…" (each) |
+  | a week submitted twice                                       | the submit and withdraw test   |
+  | submitting again keeps the old decision                      | the decision test              |
+  | every manager sees every week waiting                        | the decision test              |
+  | the caller's own week in their queue                         | the own week test              |
+  | everyone reads every week                                    | the decision test              |
+  | a member decides on their own week                           | the own week test              |
+  | a decided week decided again                                 | the decision test              |
+  | no version in the decision `UPDATE`                          | the version test               |
+  | no version and no state in the `UPDATE`, ten changes at once | the ten changes test (twice)   |
+  | a rejection without a comment                                | the decision test              |
+  | members read the queue / members decide                      | the decision test (each)       |
+
+- **The ten-changes test first proved nothing.** With the guard removed it stayed green three times out of three:
+  the requests did not overlap in the short time between reading the week and writing it. Now the test holds the
+  row's lock itself, waits until `pg_stat_activity` shows all ten requests waiting for it, and lets go. So all ten
+  have read "submitted" before any writes: without the guard, nine approvals succeed, and the test fails every time.
+
+### The code, with its comments
+
+Who may see and who may decide (`Timesheets`):
+
+```java
+/** The week, or a 404 if the caller may not see it (as if it did not exist). */
+private Row visible(Member caller, UUID id) {
+  ...
+  if (!caller.id().equals(row.memberId()) && !isAdmin(caller) && !isApprover(caller, row)) {
+    throw ApiProblem.notFound("The week");
+  }
+  return row;
+}
+
+private static boolean mayDecide(Member caller, Row row) {
+  return !caller.id().equals(row.memberId()) && (isAdmin(caller) || isApprover(caller, row));
+}
+```
+
+The race made certain (`TimesheetsIT`):
+
+```java
+// The test's own connection holds the row; ten requests read "submitted" and then wait.
+lock.executeQuery();                // select id from timesheets where id = ? for update
+... nine approvals and one withdrawal are sent ...
+awaitWaiting(watcher, 10);          // pg_stat_activity: ten waiting for a lock
+holder.commit();                    // now they write, one after the other
+assertThat(statuses).filteredOn(s -> s == 200).hasSize(1);
 ```

@@ -173,3 +173,17 @@ wrong.
 - **Reasoned, not measured:** the test makes the week's row first, because when the row is new, the waiting insert
   on the unique index could also put the saves in a row and hide a missing lock. I did not run the test without that
   first save.
+
+## A5a: submitting and deciding on weeks
+
+- **Done alone:** the state rules, the conditional updates, the endpoints, the tests and 16 mutations.
+- **Simplified before the mutations:** the decision first checked the version in Java and again in the `UPDATE`. The
+  Java check was redundant (the `UPDATE` alone gives the same `409`), so I removed it rather than leave code no test
+  can tell apart.
+- **Went wrong, and found:** the parallel decision test stayed green with its guard removed, three times out of
+  three, also with ten requests instead of four. The requests did not really overlap. Now the test holds the row's
+  lock until all ten wait for it (seen in `pg_stat_activity`); without the guard it fails every time. A4b's parallel
+  24-hour test caught its mutation three times out of three, but it still depends on timing; making it certain the
+  same way is a follow-up, not done here.
+- **Unsure:** the test sets a pool of 20 connections, because ten requests hold one each while they wait. The
+  default of 10 would have made the test wait for connections, not for the lock.

@@ -26,11 +26,23 @@ Work in progress, built phase by phase. Each phase is one reviewed pull request.
 | A3    | sign-in, Keycloak in compose, tenant from the token, memberships, roles | done        |
 | A4a   | projects, members, tenant settings, the audit log (the admin API)       | done        |
 | A4b   | time entries, the week view, rounding, copy last week                   | in review   |
-| A5    | timesheets, reports, CSV export                                         | not started |
+| A5a   | submitting, withdrawing, approving and rejecting weeks                  | in review   |
+| A5b   | reports and the CSV export                                              | not started |
 | A6    | frontend frame: Angular, OIDC login, week view, OpenAPI types           | not started |
 | A7    | frontend: approvals, reports, admin pages, audit log                    | not started |
 | A8    | full `docker compose`, complete CI, CSP measured in a browser           | not started |
 | A9    | wrap-up and the "Before the platform" list                              | not started |
+
+## Open points
+
+Decided as out of scope for now, with the reason in `docs/project-notes.md`:
+
+- **Reopening an approved week.** An approval is final (A5a). Later perhaps: an admin reopens a week, with a required
+  reason and an audit row.
+- **A backend-for-frontend**, so the browser holds no tokens (A0, frontend sign-in).
+- **One person in several tenants.** A token carries one tenant (A0).
+- **The only admin's week** cannot be approved, because nobody decides on their own week (A0, known limitation). The
+  API answers `409 no-approver`.
 
 ## Stack
 

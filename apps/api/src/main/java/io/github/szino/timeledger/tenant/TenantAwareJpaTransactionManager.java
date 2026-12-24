@@ -50,14 +50,28 @@ public final class TenantAwareJpaTransactionManager extends JpaTransactionManage
     }
     // The connection of the transaction that super.doBegin has just started.
     Connection connection = DataSourceUtils.getConnection(pool);
-    try (PreparedStatement statement = connection.prepareStatement(SET_TENANT)) {
-      statement.setString(1, tenant.get().toString());
-      statement.execute();
+    try {
+      setTenant(connection, tenant.get());
     } catch (SQLException | RuntimeException e) {
       abandon(transaction);
       throw new CannotCreateTransactionException("Could not set the tenant", e);
     } finally {
       DataSourceUtils.releaseConnection(connection, pool);
+    }
+  }
+
+  /**
+   * Sets the tenant for the transaction that is open on {@code connection}. The same statement for
+   * the app's transactions and for the operator commands' owner connection, so it lives here only.
+   */
+  public static void setTenant(Connection connection, UUID tenantId) throws SQLException {
+    if (connection.getAutoCommit()) {
+      // With auto-commit, the setting would end with this very statement.
+      throw new IllegalStateException("setTenant needs an open transaction");
+    }
+    try (PreparedStatement statement = connection.prepareStatement(SET_TENANT)) {
+      statement.setString(1, tenantId.toString());
+      statement.execute();
     }
   }
 

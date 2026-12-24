@@ -20,6 +20,7 @@ class TimeledgerApplicationTest {
     assertThat(bytes.toString(StandardCharsets.UTF_8))
         .contains("Unknown command: launch-rockets")
         .contains("api        run the web application")
-        .contains("migrate    apply the database migrations");
+        .contains("migrate    apply the database migrations")
+        .contains("seed-demo  write the demo tenants");
   }
 }

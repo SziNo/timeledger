@@ -3,7 +3,7 @@
 # root filesystem, the pod's resources, and a TLS connection to PostgreSQL verified against a CA
 # (sslmode=verify-full). A missing TLS module in the image's runtime fails here, not at RDS.
 # The database is set up like the platform's: db/bootstrap.sql, then the image's "migrate" command
-# as the owner role; the API then runs as the app role.
+# as the owner role, then "seed-demo"; the API then runs as the app role.
 #
 # Usage: scripts/smoke-test.sh <image> [expected-commit]
 #
@@ -101,6 +101,19 @@ check "migrate applies the migrations and exits with 0 (got $first_exit)" test "
 [[ "$first_exit" = "0" ]] || echo "$first_migrate" | tail -5
 check "a second migrate has nothing to do and exits with 0 (got $second_exit)" \
   grep -q '"Migrations applied: 0' <<<"$second_migrate"
+set +e
+seed_output=$(docker run --rm --network "$network" --read-only --tmpfs /tmp \
+  -v "$certs/ca.crt:/certs/ca.crt:ro" \
+  -e TIMELEDGER_DB_HOST="$db" -e TIMELEDGER_DB_NAME=postgres \
+  -e TIMELEDGER_DB_USER="$app_role" -e TIMELEDGER_DB_PASSWORD="$app_password" \
+  -e TIMELEDGER_DB_OWNER_USER="$owner_role" -e TIMELEDGER_DB_OWNER_PASSWORD="$owner_password" \
+  -e TIMELEDGER_DB_SSLMODE=verify-full -e TIMELEDGER_DB_SSLROOTCERT=/certs/ca.crt \
+  "$image" seed-demo --anchor-week=2026-12-21 2>/dev/null)
+seed_exit=$?
+set -e
+check "seed-demo writes the demo data and exits with 0 (got $seed_exit)" \
+  grep -q '"Demo data written: 3 tenants' <<<"$seed_output"
+[[ "$seed_exit" = "0" ]] || echo "$seed_output" | tail -5
 check "migrate logs only JSON" \
   test -z "$(printf '%s\n%s\n' "$first_migrate" "$second_migrate" |
     jq -R 'select(length > 0) | fromjson? // "NOT JSON" | strings')"

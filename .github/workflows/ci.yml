@@ -110,8 +110,10 @@ jobs:
         run: npm run api:check
       - name: Production build
         run: npx ng build
-      # The security headers come from security-headers.json; the script hashes the build's inline
-      # scripts and stops if it finds none (A8). The browser tests measure the result.
+      # script-src is 'self' only: an inline script in the build must fail here, not in production.
+      - name: The build has no inline script
+        run: npm run test:build
+      # The security headers come from security-headers.json (A8); the browser tests measure them.
       - name: Security headers
         run: >-
           npm run test:scripts

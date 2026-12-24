@@ -3,33 +3,26 @@
 //
 //   node scripts/security-headers.mjs <dist/browser> <out dir>
 //
-// - {inline-script-hashes}: the SHA-256 of every inline <script> of index.html, computed here
-//   (Angular's autoCsp writes its loader inline; the hashes change with every build).
+// - The build must have no inline <script>: script-src is 'self' only, so an inline script
+//   would be blocked in the browser. The script stops on one, so it fails in CI, not in production
+//   (A8: autoCsp is off; its inline loader made the policy change with every build).
 // - {identity-provider}: the origin of the OIDC issuer in the build's config.json (the discovery
 //   and token calls go there). config.json is per environment, so the policy follows it.
-// - autoCsp's <meta> policy is removed from index.html: the policy comes as a header only.
 //
 // It writes <out dir>/headers.json (name -> value, for the CloudFront response headers policy)
 // and <out dir>/security-headers.conf (nginx, for the local edge). It stops on anything it does
 // not understand rather than write a weaker policy.
-import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const META = /<meta http-equiv="Content-Security-Policy"[^>]*>\s*/i;
 const INLINE_SCRIPT = /<script(\s[^>]*)?>([\s\S]*?)<\/script>/gi;
 
-/** The SHA-256 source expressions of the inline scripts (a script with src= is not inline). */
-export function inlineScriptHashes(html) {
-  const hashes = [];
-  for (const [, attributes = '', body] of html.matchAll(INLINE_SCRIPT)) {
-    if (/\ssrc\s*=/i.test(attributes)) {
-      continue;
-    }
-    hashes.push(`'sha256-${createHash('sha256').update(body, 'utf8').digest('base64')}'`);
-  }
-  return hashes;
+/** The inline scripts of a page (a script with src= is not inline). */
+export function inlineScripts(html) {
+  return [...html.matchAll(INLINE_SCRIPT)]
+    .filter(([, attributes = '']) => !/\ssrc\s*=/i.test(attributes))
+    .map(([, , body]) => body);
 }
 
 /** The origin of a URL ("https://idp.example.com/realms/x" -> "https://idp.example.com"). */
@@ -90,17 +83,15 @@ function main([browserDir, outDir]) {
   const config = JSON.parse(readFileSync(join(browserDir, 'config.json'), 'utf8'));
   const here = fileURLToPath(new URL('..', import.meta.url));
   const template = JSON.parse(readFileSync(join(here, 'security-headers.json'), 'utf8'));
-  const indexFile = join(browserDir, 'index.html');
-  const html = readFileSync(indexFile, 'utf8').replace(META, '');
-  const hashes = inlineScriptHashes(html);
-  if (hashes.length === 0) {
-    throw new Error('no inline script in index.html: is autoCsp still on?');
+  const html = readFileSync(join(browserDir, 'index.html'), 'utf8');
+  const inline = inlineScripts(html);
+  if (inline.length > 0) {
+    throw new Error(
+      `index.html has ${inline.length} inline <script>; script-src 'self' would block it: ` +
+        inline.map((body) => JSON.stringify(body.trim().slice(0, 60))).join(', '),
+    );
   }
-  const list = headers(template, {
-    'inline-script-hashes': hashes,
-    'identity-provider': [originOf(config.authority)],
-  });
-  writeFileSync(indexFile, html);
+  const list = headers(template, { 'identity-provider': [originOf(config.authority)] });
   writeFileSync(join(outDir, 'headers.json'), JSON.stringify(list, null, 2) + '\n');
   writeFileSync(join(outDir, 'security-headers.conf'), nginxConf(list));
   writeFileSync(join(outDir, 'hide-api-headers.conf'), nginxHide(list));

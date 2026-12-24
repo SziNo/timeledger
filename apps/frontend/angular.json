@@ -47,9 +47,6 @@
                 }
               ],
               "outputHashing": "all",
-              "security": {
-                "autoCsp": true
-              },
               "optimization": {
                 "scripts": true,
                 "styles": {

@@ -484,3 +484,38 @@ the UI can say what was not copied. The note is never copied, and a day that alr
 skipped (`exists`), never overwritten.
 
 </details>
+
+## A5a: submitting and deciding on weeks
+
+1. An approver opens a week, the member withdraws it, adds a day and submits again, then the approver clicks
+   "Approve" on the old page. What happens, and why?
+
+<details>
+<summary>Answer</summary>
+
+`409 stale`. Withdrawing and submitting each raised the week's version, and the approval names the version the
+approver saw (`where id = :id and version = :version`). Without it, the approver would approve a week they never saw.
+
+</details>
+
+2. Why is the parallel test's row lock held by the test itself, instead of just sending ten requests at once?
+
+<details>
+<summary>Answer</summary>
+
+Because ten requests "at once" did not overlap: each read and wrote the week within a few milliseconds, one after the
+other, so the test was green even without the guard it was written for. Holding the lock until all ten wait makes
+the race certain, so a missing guard fails the test every time.
+
+</details>
+
+3. Why can a member who is a manager not approve their own week, even though their role allows approving?
+
+<details>
+<summary>Answer</summary>
+
+The A0 rule: nobody decides on their own week. The role says that someone may decide; the week says on whose. A
+manager's week is decided by their own approver or an admin. The only admin of a tenant therefore cannot be approved
+at all; the API says so with `409 no-approver` when they submit.
+
+</details>

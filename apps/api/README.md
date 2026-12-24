@@ -54,23 +54,29 @@ seed-demo [--anchor-week=YYYY-MM-DD] [--if-empty]
 
 Every route below needs a token (see "Sign-in"). Ids are UUIDs; other tenants' rows are `404`, never `403`.
 
-| Method and path                                | Who      | What                                                                              |
-| ---------------------------------------------- | -------- | --------------------------------------------------------------------------------- |
-| `GET /api/me`                                  | everyone | the signed-in member                                                              |
-| `GET /api/tenant`                              | everyone | the settings: name, time zone, first day of the week, rounding                    |
-| `PUT /api/tenant`                              | admin    | change them (the first day is locked after the first submitted week)              |
-| `GET /api/members`, `GET .../{id}`             | admin    | the members                                                                       |
-| `PUT /api/members/{id}`                        | admin    | name, role, approver, active (members are never deleted)                          |
-| `GET /api/projects`                            | everyone | admin: all; others: the projects they work on or lead                             |
-| `POST /api/projects`                           | admin    | a new project (name, lead)                                                        |
-| `PUT /api/projects/{id}`                       | admin    | name, lead, archived (projects are never deleted)                                 |
-| `GET /api/projects/{id}/members`               | admin    | who works on it                                                                   |
-| `PUT`/`DELETE .../members/{memberId}`          | admin    | put someone on it, or take them off (both repeatable; entries stay)               |
-| `GET /api/audit?before=ID&limit=1..100`        | admin    | the audit log, newest first; `next` is the `before` of the next page              |
-| `GET /api/weeks/{weekStart}`                   | everyone | their own week: state, entries, day totals, the projects they can log time on     |
-| `POST /api/entries`                            | everyone | a new entry of their own (project, date, minutes, note)                           |
-| `PUT /api/entries/{id}`, `DELETE ...?version=` | everyone | change or delete their own entry                                                  |
-| `POST /api/weeks/{weekStart}/copy-previous`    | everyone | copy last week's rows: project and minutes, no note, never over an existing entry |
+| Method and path                                | Who            | What                                                                              |
+| ---------------------------------------------- | -------------- | --------------------------------------------------------------------------------- |
+| `GET /api/me`                                  | everyone       | the signed-in member                                                              |
+| `GET /api/tenant`                              | everyone       | the settings: name, time zone, first day of the week, rounding                    |
+| `PUT /api/tenant`                              | admin          | change them (the first day is locked after the first submitted week)              |
+| `GET /api/members`, `GET .../{id}`             | admin          | the members                                                                       |
+| `PUT /api/members/{id}`                        | admin          | name, role, approver, active (members are never deleted)                          |
+| `GET /api/projects`                            | everyone       | admin: all; others: the projects they work on or lead                             |
+| `POST /api/projects`                           | admin          | a new project (name, lead)                                                        |
+| `PUT /api/projects/{id}`                       | admin          | name, lead, archived (projects are never deleted)                                 |
+| `GET /api/projects/{id}/members`               | admin          | who works on it                                                                   |
+| `PUT`/`DELETE .../members/{memberId}`          | admin          | put someone on it, or take them off (both repeatable; entries stay)               |
+| `GET /api/audit?before=ID&limit=1..100`        | admin          | the audit log, newest first; `next` is the `before` of the next page              |
+| `GET /api/weeks/{weekStart}`                   | everyone       | their own week: state, entries, day totals, the projects they can log time on     |
+| `POST /api/entries`                            | everyone       | a new entry of their own (project, date, minutes, note)                           |
+| `PUT /api/entries/{id}`, `DELETE ...?version=` | everyone       | change or delete their own entry                                                  |
+| `POST /api/weeks/{weekStart}/copy-previous`    | everyone       | copy last week's rows: project and minutes, no note, never over an existing entry |
+| `POST /api/weeks/{weekStart}/submit`           | everyone       | submit their own week (a week that has started; an empty week too)                |
+| `POST /api/weeks/{weekStart}/withdraw`         | everyone       | take their submitted week back to draft, while nobody has decided                 |
+| `GET /api/approvals`                           | manager, admin | the submitted weeks they may decide on                                            |
+| `GET /api/timesheets/{id}`                     | see the rules  | a week with its entries: its member, their approver and the admins                |
+| `POST /api/timesheets/{id}/approve`            | manager, admin | approve (`version`, an optional `comment`); final                                 |
+| `POST /api/timesheets/{id}/reject`             | manager, admin | reject (`version`, a required `comment`); the member can change and submit again  |
 
 - **Versions:** every editable row has a `version`. A `PUT` sends the version it was made on; if the row changed in
   the meantime, the answer is `409` with `urn:timeledger:problem:stale`. Reload and retry.
@@ -82,6 +88,9 @@ Every route below needs a token (see "Sign-in"). Ids are UUIDs; other tenants' r
   tenant's time zone); time goes only on a project the member is on and that is not archived. A submitted or approved
   week is read-only (`409 week-locked`); a rejected one can be changed again. More problem types: `day-full`,
   `week-locked`.
+- **Weeks:** a week is decided by the member's approver or by any admin, never by the member. Others do not see it
+  (`404`). A decision names the version it was made on: a week withdrawn and submitted again in the meantime is
+  `409 stale`. More problem types: `not-submitted`, `no-approver`.
 - **Rules:** the approver is an active admin or manager, never the member; the tenant keeps an active admin; someone
   who is demoted to member or deactivated stops being anyone's approver and any project's lead (those weeks go to
   the admins). A project's lead is an active admin or manager. Every change has an audit row.
@@ -167,7 +176,7 @@ PostgreSQL 18, schema `timeledger`, two roles. Details and the reasons: `docs/pr
 
 2. **On every release**, `migrate` (the same image) applies `src/main/resources/db/migration` as the owner role.
    Several copies at once are safe (Flyway's advisory lock). `V1` the tables and row-level security, `V2` the
-   `version` columns (A4a), `V3` the entries' `version` (A4b). Migrations are expand/contract: the old version of the
+   `version` columns (A4a), `V3` the entries' `version` (A4b), `V4` the timesheets' `version` (A5a). Migrations are expand/contract: the old version of the
    API keeps running while they run.
 
 **Row-level security** is enabled and forced on every table, so neither the app nor the owner sees a row unless

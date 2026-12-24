@@ -152,11 +152,11 @@ wrong.
 
 ## Keycloak 26.8.4-2 (#9, Dependabot)
 
-- Dependabot bumped Keycloak only in `compose.yaml`; `KeycloakIT` would have stayed on 26.8.3. Szino asked for one
-  place. Reading `compose.yaml` from `KeycloakIT` would break the `apps/` rule, so I asked; the pin is now
+- Dependabot bumped Keycloak only in `apps/compose.yaml`; `KeycloakIT` would have stayed on 26.8.3. Szino asked for one
+  place. Reading the root `compose.yaml` from `KeycloakIT` would have broken the `apps/` rule, so I asked; the pin is now
   `apps/api/dev/keycloak/Dockerfile`, which compose builds and the test reads.
 - Checked: the digest is the tag's (`docker buildx imagetools inspect`); `KeycloakIT` ran on 26.8.4-2;
-  `scripts/compose-check.sh` 12 passed (it now builds the Keycloak image first, because it starts with
+  `apps/scripts/compose-check.sh` 12 passed (it now builds the Keycloak image first, because it starts with
   `--no-build`).
 
 ## A4b: time entries and the week view
@@ -270,7 +270,7 @@ wrong.
 - **Measured before deciding:** `style-src` without `'unsafe-inline'` (166 violations, 28 style elements, the page
   without layout), then the narrower `style-src-attr 'none'`.
 - **Went wrong, then fixed:**
-  - the first run used the old edge image: compose does not rebuild an image that exists, so `scripts/e2e.sh` now
+  - the first run used the old edge image: compose does not rebuild an image that exists, so `apps/scripts/e2e.sh` now
     builds the edge each time;
   - I first counted Tilda's pending weeks by her approver role only, but an admin sees every week but their own: the
     test now picks Cili Thornaby's week by name;
@@ -281,3 +281,23 @@ wrong.
   sign-ins, and a run after a warm-up passed. The expectations now wait 10 s; the reason is in the notes.
 - **Asked, then decided by Szino:** autoCsp's hash changed with every build. Szino turned it off; a test now fails on
   any inline script in the built `index.html`, seen failing with one added on purpose.
+
+## A9: the wrap-up
+
+- **Done alone:**
+  - the move into `apps/` and its check;
+  - gitleaks in CI;
+  - the Maven repository cache;
+  - the load measurement;
+  - the final "Before the platform" list.
+- **Found on the way:**
+  - `.sdkmanrc` was in the root while `CLAUDE.md` named `apps/api/`; it moved;
+  - my first path rewrite turned the container's `/apps/frontend` into `/frontend`; seen and fixed before any run.
+- **Measured before writing:** the first load run gave a throughput too low to believe (about 25 requests a second).
+  The cause was the JIT at half a CPU, not the endpoints, so the script now warms up first.
+- **Checked my own claims:** the CSV export streams, and the server is Tomcat with platform threads. These were checked
+  in the code before the "worker" answer said so.
+- **Went wrong, then fixed:**
+  - the first backend run of the checks failed with "java: command not found": the `CLAUDE.md` line set `JAVA_HOME`
+    and used it in the same `export`, where it is still empty. It is now two statements;
+  - then Spotless refused a comment line I had made too long while moving the paths; `spotless:apply`, then green.

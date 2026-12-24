@@ -1,9 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * Browser tests against the whole local stack of the root compose.yaml, through the web edge:
+ * Browser tests against the whole local stack of apps/compose.yaml, through the web edge:
  * the production build behind nginx with the real security headers, as CloudFront will serve it.
- * Run them on a fresh database: `scripts/e2e.sh` in the repository root (A8).
+ * Run them on a fresh database: `apps/scripts/e2e.sh` (A8).
  */
 export default defineConfig({
   testDir: 'e2e',

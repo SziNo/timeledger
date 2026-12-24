@@ -25,18 +25,20 @@ Standing rules for every session. The full brief is `docs/project-brief.md`; the
   `/usr/bin/node` (20) first, so every frontend command starts with
   `source "$HOME/.nvm/nvm.sh" && nvm use` (in `apps/frontend`). `engines` and `engine-strict=true` (`.npmrc`) make
   npm stop with `EBADENGINE` on a wrong Node instead of a warning.
-- **Java:** `export JAVA_HOME=$HOME/.sdkman/candidates/java/current PATH=$JAVA_HOME/bin:$PATH` before `./mvnw`
-  (`apps/api/.sdkmanrc`).
+- **Java:** `export JAVA_HOME=$HOME/.sdkman/candidates/java/current; export PATH=$JAVA_HOME/bin:$PATH` before
+  `./mvnw` (`apps/api/.sdkmanrc`). Two statements: in one `export`, `$JAVA_HOME` is expanded before it is set.
 
 ## Checks before every pull request
 
-| Area              | Checks                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------ |
-| backend           | build with static checks, unit tests, integration tests on PostgreSQL 18 (Testcontainers)  |
-| frontend          | lint, type check, tests, production build                                                  |
-| Docker            | image builds, runs as UID 10001 with a read-only root filesystem, starts and stops cleanly |
-| workflows         | `actionlint`, `uvx zizmor`                                                                 |
-| Markdown and YAML | `npx --yes prettier@3 --check`                                                             |
+| Area              | Checks                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------- |
+| backend           | build with static checks, unit tests, integration tests on PostgreSQL 18 (Testcontainers)   |
+| frontend          | lint, type check, tests, production build, no inline script in the build                    |
+| browser           | `apps/scripts/e2e.sh` (a fresh database every run)                                          |
+| Docker            | image builds, runs as UID 10001 with a read-only root filesystem, starts and stops cleanly  |
+| workflows         | `actionlint`, `uvx zizmor`                                                                  |
+| Markdown and YAML | `npx --yes prettier@3 --check`                                                              |
+| repository        | gitleaks (pinned by digest, the whole history), `apps/` self-contained (`.github/scripts/`) |
 
 - **Never pipe a check's output without `set -o pipefail`** (or save the exit code first).
 - **Commit only after "all green"**: every check run, each exit code seen and stated as 0. A check that could not
@@ -85,4 +87,5 @@ Standing rules for every session. The full brief is `docs/project-brief.md`; the
   role (no ownership, no `BYPASSRLS`).
 - **Expand/contract:** API changes and database migrations stay backward compatible with the version still running
   (`migrate` runs beside the old pods; the frontend and backend deploy separately).
-- Nothing in `apps/` depends on a file outside it.
+- Nothing in `apps/` depends on a file outside it: the platform repository takes over `apps/` alone (`git archive`).
+  The local stack is `apps/compose.yaml`, its scripts are in `apps/scripts/`; CI checks the rule.

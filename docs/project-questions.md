@@ -382,7 +382,7 @@ It reads the provider's keys again (that is how a key rotation arrives). Nimbus 
 
 </details>
 
-5. Why does `compose.yaml` need `seed-demo --if-empty`?
+5. Why does `apps/compose.yaml` need `seed-demo --if-empty`?
 
 <details>
 <summary>Answer</summary>
@@ -787,5 +787,64 @@ own user keeps each change away from what the other tests read.
 
 `/approvals` and `/approvals/:id` were two routes, so going back to the list built a new page, without the message.
 The unit tests create the page without the router; only the browser test made a real decision and went back.
+
+</details>
+
+## A9: the wrap-up
+
+1. The word "worker" means three different things in this project and around it. What are they, and which one does
+   Timeledger use?
+
+<details>
+<summary>Answer</summary>
+
+**Background processing.** A worker is a separate process that takes jobs from a queue and does them outside a request:
+an SQS worker in a Python stack (FastAPI with a worker reading an SQS queue), and its relatives elsewhere: Celery or RQ
+in Python, Sidekiq in Ruby, BullMQ in Node, a Spring `@SqsListener` or a Kubernetes Job in Java. The request only puts a
+message on the queue and answers at once. Timeledger has no such worker: everything it does fits in a request (a CSV
+export streams; nothing sends mail). If it ever needs one, it would be its own `Deployment` from the same image, with
+its own command, as the one-image rule allows.
+
+**Web server processes.** A worker can also be one copy of the web server that answers requests:
+
+- Python is single-threaded per process for CPU work, so uvicorn or gunicorn start several worker processes
+  (`--workers 4`), each a full copy of the app.
+- Node's `cluster` module does the same: one process per CPU.
+- Java needs none of that: one JVM serves many requests at once with threads (here Tomcat's thread pool), and the
+  memory of one copy is shared by all of them.
+- On Kubernetes the usual answer for every stack is more pods rather than more processes in a pod: each pod is small,
+  the scheduler spreads them, and the HPA adds or removes them. Timeledger runs one JVM per pod and 2 to 6 pods
+  (stateless, so any copy can answer any request).
+
+**Playwright workers.** The test runner starts several browser workers, and the tests run in parallel (6 locally, 2 on
+CI). In A8 the tests that change data each got their own demo user (Kata for the week, Tilda for the approval, Felix in
+another tenant for the admin changes), instead of `workers: 1`. With one worker the tests would still depend on each
+other's data and order; one worker would only hide that, and make a later parallel run fail in ways hard to find. With
+their own users they really are independent: any order, any number of workers.
+
+</details>
+
+2. Why must nothing under `apps/` refer to a path outside it, and how is that checked?
+
+<details>
+<summary>Answer</summary>
+
+The platform repository takes over `apps/` alone (`git archive`). A `../` that leaves `apps/` would point to nothing
+there. CI runs `.github/scripts/check-apps-self-contained.py`: for each file git tracks under `apps/`, every run of
+`../` is resolved from the file's folder, and climbing above `apps/` fails the check. It was seen failing twice: three
+`../` from `apps/frontend/e2e/` and one from `apps/compose.yaml`.
+
+</details>
+
+3. The first requests to a new API pod took several seconds. Why does `/readyz` not wait until the pod is fast?
+
+<details>
+<summary>Answer</summary>
+
+`/readyz` says the pod can answer correctly (the database answers), not that it is fast. A new JVM still compiles its
+hot code, and with half a CPU that takes minutes. Holding readiness back for speed would need a guess of "fast
+enough". The platform answers it with copies instead: at least two pods, a rolling update that adds the new pod before
+it removes an old one, and no CPU limit, so a new pod can use spare CPU while it warms up. See
+`docs/before-the-platform.md`.
 
 </details>

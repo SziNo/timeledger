@@ -290,7 +290,7 @@ as the app role, `/api/me` without a token (a `401` problem), the ports and endp
 
 ## Build and test
 
-Needs JDK 25 (Temurin, see `.sdkmanrc` in the repository root), Docker (for Testcontainers) and `unzip` (the Maven
+Needs JDK 25 (Temurin, see `.sdkmanrc` here), Docker (for Testcontainers) and `unzip` (the Maven
 wrapper checks the checksum of the Maven `.zip`; without `unzip` it would fetch the `.tar.gz`, and the check fails).
 Maven comes through the wrapper.
 
@@ -313,19 +313,19 @@ Maven comes through the wrapper.
 
 ## Run locally
 
-The easiest way is the repository's `compose.yaml` (from the repository root):
+The easiest way is `apps/compose.yaml` (run it from `apps/`):
 
 ```bash
-docker compose up --build    # PostgreSQL, Keycloak, bootstrap -> migrate -> seed-demo -> the API
+docker compose up --build    # PostgreSQL, Keycloak, bootstrap -> migrate -> seed-demo -> the API, the web edge
 ```
 
 - The API is on `http://localhost:8080`, its management port on `8081`, Keycloak on `http://localhost:8180`. All
   ports are bound to `127.0.0.1` only.
 - Sign in as any demo person, for example `cili.thornaby@lindqvale.example.com`, with the password `demo`. Keycloak's
   admin console: `admin` / `admin-local-only`.
-- **Every password in `compose.yaml` and the realm is a local demo value.** Never use them on a server.
+- **Every password in `apps/compose.yaml` and the realm is a local demo value.** Never use them on a server.
 - `docker compose down -v` removes everything, the data included.
-- `scripts/compose-check.sh` (in the repository root) checks the whole stack, sign-in included; CI runs it.
+- `apps/scripts/compose-check.sh` checks the whole stack, sign-in included; CI runs it.
 
 Without compose, by hand:
 

@@ -11,6 +11,11 @@
 # empty and repo.maven.apache.org sometimes fails or answers 429.
 FROM scratch AS mvnw-dists
 
+# --- The Maven repository (the dependencies and plugins) -----------------------------------------
+# Empty here too: Maven downloads them. CI passes the repository its backend job saved
+# (--build-context maven-repo=~/.m2/repository), for the same reason as above (A9).
+FROM scratch AS maven-repo
+
 # --- Build: compile and package (the tests run in CI's backend job, not here) -------------------
 FROM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:4b8048a40721206a8880e8cd3a6a699fb3d94be4afb5c8ff587bbd8b303149a1 AS build
 WORKDIR /build
@@ -22,8 +27,10 @@ COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
 RUN --mount=type=cache,target=/root/.m2 \
     --mount=type=bind,from=mvnw-dists,target=/mvnw-dists \
-    mkdir -p /root/.m2/wrapper/dists \
+    --mount=type=bind,from=maven-repo,target=/maven-repo \
+    mkdir -p /root/.m2/wrapper/dists /root/.m2/repository \
  && cp -a --update=none /mvnw-dists/. /root/.m2/wrapper/dists/ \
+ && cp -a --update=none /maven-repo/. /root/.m2/repository/ \
  && ./mvnw --batch-mode --quiet dependency:go-offline
 COPY src/ src/
 # There is no .git folder in the build context: the commit comes as a build argument and becomes

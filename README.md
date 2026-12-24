@@ -14,26 +14,27 @@ another company's data**, enforced in three independent places:
 
 ## Status
 
-Work in progress, built phase by phase. Each phase is one reviewed pull request.
+Built phase by phase, each phase one reviewed pull request. With A9 the app is complete: the next step is the platform
+repository, which takes over `apps/` and starts from [`docs/before-the-platform.md`](docs/before-the-platform.md).
 
-| Phase | What                                                                                  | Status      |
-| ----- | ------------------------------------------------------------------------------------- | ----------- |
-| A0    | the repository, the docs                                                              | done        |
-| A1a   | backend skeleton, minimal CI, required checks, Dependabot                             | done        |
-| A1b   | the image: Dockerfile, start-time measurements, smoke test                            | done        |
-| A2a   | data model, Flyway, row-level security, the two roles, isolation tests                | done        |
-| A2b   | the demo data generator and `seed-demo`                                               | done        |
-| A3    | sign-in, Keycloak in compose, tenant from the token, memberships, roles               | done        |
-| A4a   | projects, members, tenant settings, the audit log (the admin API)                     | done        |
-| A4b   | time entries, the week view, rounding, copy last week                                 | done        |
-| A5a   | submitting, withdrawing, approving and rejecting weeks                                | done        |
-| A5b   | reports and the CSV export                                                            | done        |
-| A6a   | the frontend frame: Angular, the sign-in, the menu, OpenAPI types and the drift check | done        |
-| A6b   | the week view                                                                         | done        |
-| A7a   | frontend: approvals, reports with a chart and the CSV, a kind 429                     | done        |
-| A7b   | frontend: the admin pages (members, projects, settings) and the audit log             | done        |
-| A8    | full `docker compose`, complete CI, CSP measured in a browser                         | in review   |
-| A9    | wrap-up and the "Before the platform" list                                            | not started |
+| Phase | What                                                                                  | Status    |
+| ----- | ------------------------------------------------------------------------------------- | --------- |
+| A0    | the repository, the docs                                                              | done      |
+| A1a   | backend skeleton, minimal CI, required checks, Dependabot                             | done      |
+| A1b   | the image: Dockerfile, start-time measurements, smoke test                            | done      |
+| A2a   | data model, Flyway, row-level security, the two roles, isolation tests                | done      |
+| A2b   | the demo data generator and `seed-demo`                                               | done      |
+| A3    | sign-in, Keycloak in compose, tenant from the token, memberships, roles               | done      |
+| A4a   | projects, members, tenant settings, the audit log (the admin API)                     | done      |
+| A4b   | time entries, the week view, rounding, copy last week                                 | done      |
+| A5a   | submitting, withdrawing, approving and rejecting weeks                                | done      |
+| A5b   | reports and the CSV export                                                            | done      |
+| A6a   | the frontend frame: Angular, the sign-in, the menu, OpenAPI types and the drift check | done      |
+| A6b   | the week view                                                                         | done      |
+| A7a   | frontend: approvals, reports with a chart and the CSV, a kind 429                     | done      |
+| A7b   | frontend: the admin pages (members, projects, settings) and the audit log             | done      |
+| A8    | full `docker compose`, complete CI, CSP measured in a browser                         | done      |
+| A9    | wrap-up and the "Before the platform" list                                            | in review |
 
 ## Open points
 
@@ -56,15 +57,17 @@ Decided as out of scope for now, with the reason in `docs/project-notes.md`:
 ## Layout
 
 ```text
-apps/api/        the backend (see apps/api/README.md)
-apps/frontend/   the Angular app (see apps/frontend/README.md)
-docs/            brief, notes, questions, the log
-scripts/         checks of the whole repository (compose-check.sh)
-compose.yaml     the local stack: PostgreSQL, Keycloak, the API with the demo data (local only)
+apps/                 everything the platform repository takes over (`git archive`); self-contained
+  api/                the backend (see apps/api/README.md)
+  frontend/           the Angular app and its local web edge (see apps/frontend/README.md)
+  compose.yaml        the local stack: PostgreSQL, Keycloak, the API with the demo data, the web edge (local only)
+  scripts/            checks of the whole stack: compose-check.sh, e2e.sh, measure-load.sh
+.github/              CI and Dependabot; .github/scripts/ checks that apps/ refers to nothing outside it
+docs/                 brief, notes, questions, the log, the "Before the platform" list
 ```
 
-Run it locally: `docker compose up --build`, then see [`apps/api/README.md`](apps/api/README.md#run-locally). The
-frontend runs beside it with `npm start` in `apps/frontend` (until A8 adds it to compose).
+Run it locally: `cd apps && docker compose up --build`, then open <http://localhost:8000> and sign in with a demo
+user (password `demo`); see [`apps/api/README.md`](apps/api/README.md#run-locally).
 
 ## Documentation
 
@@ -72,6 +75,8 @@ frontend runs beside it with `npm start` in `apps/frontend` (until A8 adds it to
 - [`docs/project-notes.md`](docs/project-notes.md): what was built, why, and how, phase by phase.
 - [`docs/project-questions.md`](docs/project-questions.md): check questions about each phase.
 - [`docs/claude-code-log.md`](docs/claude-code-log.md): the honest log of the work with Claude Code.
+- [`docs/before-the-platform.md`](docs/before-the-platform.md): what the platform must do or decide for Timeledger;
+  the input for the platform repository.
 
 ## License
 

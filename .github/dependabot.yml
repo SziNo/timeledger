@@ -28,7 +28,7 @@ updates:
       docker:
         patterns: ["*"]
 
-  # The Keycloak image of the local stack: pinned only in this Dockerfile, which compose.yaml
+  # The Keycloak image of the local stack: pinned only in this Dockerfile, which apps/compose.yaml
   # builds from and KeycloakIT reads, so one update moves both.
   - package-ecosystem: docker
     directory: /apps/api/dev/keycloak
@@ -55,10 +55,10 @@ updates:
       web-edge:
         patterns: ["*"]
 
-  # The other images of compose.yaml (PostgreSQL). TestDatabase pins the same PostgreSQL image:
-  # an update here is copied there in the same pull request (apps/ cannot read compose.yaml).
+  # The other images of apps/compose.yaml (PostgreSQL). TestDatabase pins the same PostgreSQL image:
+  # an update here is copied there in the same pull request (the backend's tests read only apps/api).
   - package-ecosystem: docker-compose
-    directory: /
+    directory: /apps
     schedule:
       interval: weekly
     cooldown:

@@ -51,7 +51,7 @@ services:
       timeout: 3s
       retries: 30
 
-  # The two roles and the schema (apps/api/db/bootstrap.sql), once: skipped when the owner role exists.
+  # The two roles and the schema (api/db/bootstrap.sql), once: skipped when the owner role exists.
   db-bootstrap:
     image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
     depends_on:
@@ -66,7 +66,7 @@ services:
       PGPASSWORD: postgres-local-only
       PGDATABASE: timeledger
     volumes:
-      - ./apps/api/db/bootstrap.sql:/bootstrap.sql:ro
+      - ./api/db/bootstrap.sql:/bootstrap.sql:ro
     entrypoint:
       - sh
       - -c
@@ -75,7 +75,7 @@ services:
         then echo "bootstrap: already done"; else psql -v ON_ERROR_STOP=1 -f /bootstrap.sql; fi
 
   migrate:
-    build: apps/api
+    build: api
     image: timeledger-api:local
     command: [migrate]
     <<: *hardened
@@ -118,7 +118,7 @@ services:
 
   web:
     image: timeledger-web:local
-    build: apps/frontend
+    build: frontend
     <<: *hardened
     depends_on:
       - api
@@ -133,11 +133,11 @@ services:
     cpus: 0.25
 
   keycloak:
-    # The image is pinned (tag + digest) in apps/api/dev/keycloak/Dockerfile, the one place that
+    # The image is pinned (tag + digest) in api/dev/keycloak/Dockerfile, the one place that
     # KeycloakIT reads too.
-    build: apps/api/dev/keycloak
+    build: api/dev/keycloak
     image: timeledger-keycloak:local
-    # start-dev: an in-memory database and HTTP. The realm (apps/api/dev/keycloak) is imported at start.
+    # start-dev: an in-memory database and HTTP. The realm (api/dev/keycloak) is imported at start.
     command: [start-dev, --import-realm]
     environment:
       KC_HOSTNAME: http://localhost:8180
@@ -147,7 +147,7 @@ services:
     ports:
       - 127.0.0.1:8180:8080
     volumes:
-      - ./apps/api/dev/keycloak:/opt/keycloak/data/import:ro
+      - ./api/dev/keycloak:/opt/keycloak/data/import:ro
     healthcheck:
       # The image has no curl: bash's /dev/tcp asks the management port's readiness check.
       test:

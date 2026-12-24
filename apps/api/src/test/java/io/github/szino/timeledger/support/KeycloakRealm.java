@@ -29,8 +29,8 @@ public final class KeycloakRealm {
   public static final String WEB_ORIGIN = "http://localhost:4200";
 
   /**
-   * The local edge: the production build behind the reverse proxy of compose.yaml, as CloudFront
-   * will serve it.
+   * The local edge: the production build behind the reverse proxy of apps/compose.yaml, as
+   * CloudFront will serve it.
    */
   public static final String EDGE_ORIGIN = "http://localhost:8000";
 

@@ -213,7 +213,7 @@ at a time. These are the results. Each one names the rejected alternatives.
 - The backend of the members and tenant settings pages had no phase in the brief; it is in A4, before the frontend
   pages of A7 need it.
 - A2 is split in two, so each pull request stays reviewable.
-- `compose.yaml` came in A3 (Szino's decision), not A8: the sign-in needs Keycloak. A8 adds the frontend to it.
+- `apps/compose.yaml` came in A3 (Szino's decision), not A8: the sign-in needs Keycloak. A8 adds the frontend to it.
 - CI grows with every phase: each phase adds its own checks. The isolation tests, the heart of the project, run in CI
   from A2a.
 - **Dependabot:** this repository is public on its own, so it has its own Dependabot (A1: `maven`, `github-actions`,
@@ -222,7 +222,8 @@ at a time. These are the results. Each one names the rejected alternatives.
 
 ### "Before the platform" list, started
 
-Collected here as it grows; finished in A9.
+Collected here as it grew; **the final list is `docs/before-the-platform.md` (A9)**, the input for the platform
+repository. The items below are the record of A0; the final file has them all, grouped.
 
 - PostgreSQL 19: check whether RDS offers it, then move the tests and the compose file together.
 - Cognito: does it rotate refresh tokens?
@@ -238,7 +239,7 @@ Collected here as it grows; finished in A9.
     security, and FORCE binds the owner too, so a lookup without a tenant set sees 0 rows. It would need a hole outside
     row-level security (a `SECURITY DEFINER` function, a role with `BYPASSRLS`, or a table without row-level security)
     exactly on the path that decides the tenant. The tenant claim from the provider keeps that path inside the rules.
-- Keycloak's `start-dev` in `compose.yaml` is for local use only (in-memory data, HTTP, demo passwords).
+- Keycloak's `start-dev` in `apps/compose.yaml` is for local use only (in-memory data, HTTP, demo passwords).
 - The image's resources, probes and TLS settings: see "A1b: the image", "Before the platform" additions.
 
 ## A0: the repository
@@ -320,7 +321,7 @@ kubeconfig
 
 - `apps/api/`: a Spring Boot 4.2.1 application on Java 25, built with the Maven wrapper (Maven 3.9.16). Package
   `io.github.szino.timeledger`.
-- `.sdkmanrc` in the repository root (`java=25.0.5.1+2-tem`): the same JDK on the developer's machine (`sdk env`) and
+- `.sdkmanrc` in the repository root (moved to `apps/api/` in A9; `java=25.0.5.1+2-tem`): the same JDK on the developer's machine (`sdk env`) and
   in CI (`setup-java` reads the file).
 - One image, several commands: the first argument decides; `api` is the default, anything unknown prints the usage and
   exits with `64`.
@@ -640,6 +641,8 @@ Run against variant C (no cache), the smoke test fails, as it should: `Unable to
 
 ### "Before the platform" additions
 
+In the final list: `docs/before-the-platform.md` (A9).
+
 - Pod resources: requests `cpu: 500m`, `memory: 768Mi`; limits `memory: 768Mi`, no CPU limit.
 - `startupProbe`: `/healthz` on 8081, `periodSeconds: 2`, `failureThreshold: 15`. Then liveness on `/healthz` and
   readiness on `/readyz`.
@@ -846,6 +849,8 @@ TenantContext.runAs(tenantId, () -> transaction.executeWithoutResult(status -> .
 
 ### "Before the platform" additions
 
+In the final list: `docs/before-the-platform.md` (A9).
+
 - Run `db/bootstrap.sql` once with the RDS master user, as a Terraform step or a one-off job. The two roles'
   passwords go to the secrets store; the API's pod gets only the app role's, and the `migrate` job gets only the
   owner's.
@@ -1041,8 +1046,8 @@ assertThat(DemoData.checksum(dumped)).isEqualTo(DemoGeneratorTest.CHECKSUM);
   - `GET /api/me`.
   - The request log's `tenant` field is filled with the token's tenant id.
 - **The operator commands** `create-tenant` (owner only) and `add-member` (app role only), plus `seed-demo --if-empty`.
-- **The local stack** `compose.yaml` at the repository root: PostgreSQL, Keycloak with the generated realm, and
-  bootstrap → migrate → seed → api. `scripts/compose-check.sh` checks it end to end; CI runs it.
+- **The local stack** `compose.yaml` at the repository root (moved to `apps/compose.yaml` in A9): PostgreSQL, Keycloak with the generated realm, and
+  bootstrap → migrate → seed → api. `apps/scripts/compose-check.sh` checks it end to end; CI runs it.
 - **The realm** `apps/api/dev/keycloak/timeledger-realm.json`, generated from the demo members by `KeycloakRealm`.
 - Tests: `AuthIT` (12), `ProviderOutageIT` (2), `KeyRotationIT` (2), `KeycloakIT` (2), `OperatorCommandsIT` (4),
   `KeycloakRealmTest` (1); `SeedDemoIT` and `TimeledgerApplicationTest` extended.
@@ -1105,18 +1110,18 @@ Decided during the phase, by best practice:
   would stop at the first step. The API does not wait for Keycloak (it starts without the provider, by design).
 - **The compose services are hardened** like the platform's pods: read-only root filesystem, only `/tmp` writable,
   `no-new-privileges`, all capabilities dropped, 768 MiB and half a CPU for the API.
-- **Dependabot also watches `compose.yaml`.** The Keycloak image is pinned in one place,
-  `apps/api/dev/keycloak/Dockerfile` (only a `FROM` line): `compose.yaml` builds the `keycloak` service from it and
+- **Dependabot also watches `apps/compose.yaml`.** The Keycloak image is pinned in one place,
+  `apps/api/dev/keycloak/Dockerfile` (only a `FROM` line): `apps/compose.yaml` builds the `keycloak` service from it and
   `KeycloakIT` reads its `FROM` line, so one Dependabot update (docker, `/apps/api/dev/keycloak`) moves both. Changed
-  with the first Keycloak update (#9), which had bumped only `compose.yaml`. Rejected: `KeycloakIT` reading the root
-  `compose.yaml` (a file outside `apps/`, which the platform repository does not get). PostgreSQL is still pinned
-  twice (`compose.yaml` and `TestDatabase`).
+  with the first Keycloak update (#9), which had bumped only `apps/compose.yaml`. Rejected: `KeycloakIT` reading the root
+  `compose.yaml` (then a file outside `apps/`, which the platform repository does not get). PostgreSQL is still pinned
+  twice (`apps/compose.yaml` and `TestDatabase`).
 - `TenantContext.runAs` takes a `Work<X>` that may throw a checked exception (the filter chain throws `IOException`
   and `ServletException`), instead of a `Runnable`. The same rules hold.
 - `create-tenant` sets the tenant with `TenantAwareJpaTransactionManager.setTenant` on its owner connection, as
   `seed-demo` does, not with `runAs`: `runAs` binds the tenant for the app's own transactions, and the owner's
   connection is not one of them. The statement is the same one.
-- New: `seed-demo --if-empty` (for compose), `scripts/compose-check.sh` and its CI step, `docker compose config` in the
+- New: `seed-demo --if-empty` (for compose), `apps/scripts/compose-check.sh` and its CI step, `docker compose config` in the
   lint job, the Dependabot entry for compose, and `.prettierignore`.
 - New: the image's AOT training run needs `TIMELEDGER_AUTH_*` training values (the start checks them).
 
@@ -1137,7 +1142,7 @@ One request with a token:
 
 - `./mvnw -B clean verify`: exit 0. 39 unit tests and 67 integration tests, 0 failures (A2b: 38 and 45).
 - `apps/api/scripts/smoke-test.sh`: 25 checks passed, exit 0. (Corrected in A4b: first written as 26, a miscount.)
-- `scripts/compose-check.sh`: 12 checks passed, exit 0 (the first up, sign-in, `/api/me`, a second up, Keycloak down).
+- `apps/scripts/compose-check.sh`: 12 checks passed, exit 0 (the first up, sign-in, `/api/me`, a second up, Keycloak down).
 - By hand with compose: a demo admin signed in through Keycloak; `/api/me` answered 200 with their data; the request
   log had the tenant id; `docker compose down -v` took 1 s.
 - `actionlint`, `uvx zizmor`, `shellcheck`, `prettier --check`, `docker compose config`: all exit 0.
@@ -1283,7 +1288,7 @@ Decided by best practice (the rules come from the A0 decisions):
 - `./mvnw -B clean verify`: exit 0. 39 unit tests and 78 integration tests, 0 failures (A3: 39 and 67).
 - `apps/api/scripts/smoke-test.sh` on a fresh image (it runs `migrate`, so V2 too): 25 checks passed. (Corrected in
   A4b: first written as 26, a miscount.)
-- `scripts/compose-check.sh`: 12 checks passed.
+- `apps/scripts/compose-check.sh`: 12 checks passed.
 - Every new rule was seen failing (18 mutations, each test run, the file put back):
 
   | Mutation                                                  | Failing test                           |
@@ -1404,7 +1409,7 @@ Decided by best practice, from the A0 rules:
 - `./mvnw -B clean verify`: exit 0. 57 unit tests (39 + the 18 rounding cases) and 87 integration tests (78 + 9),
   0 failures.
 - `WeeksApiIT` three times in a row: green each time.
-- `apps/api/scripts/smoke-test.sh` on a fresh image (with V3): 25 checks passed. `scripts/compose-check.sh`: 12
+- `apps/api/scripts/smoke-test.sh` on a fresh image (with V3): 25 checks passed. `apps/scripts/compose-check.sh`: 12
   checks passed.
 - Every new rule was seen failing (18 mutations, each test run, the file put back):
 
@@ -1529,7 +1534,7 @@ Decided by best practice:
 
 - `./mvnw -B clean verify`: exit 0. 57 unit tests and 96 integration tests (87 + 9), 0 failures.
 - `TimesheetsIT` three times in a row: green each time.
-- `apps/api/scripts/smoke-test.sh` on a fresh image (with V4): 25 checks passed. `scripts/compose-check.sh`: 12
+- `apps/api/scripts/smoke-test.sh` on a fresh image (with V4): 25 checks passed. `apps/scripts/compose-check.sh`: 12
   checks passed.
 - Every new rule was seen failing (16 mutations, each test run, the file put back):
 
@@ -1646,7 +1651,7 @@ And:
 ### Results
 
 - `./mvnw -B clean verify`: exit 0. 69 unit tests (57 + 12) and 104 integration tests (96 + 8), 0 failures.
-- `apps/api/scripts/smoke-test.sh` on a fresh image: 25 checks passed. `scripts/compose-check.sh`: 12 checks passed.
+- `apps/api/scripts/smoke-test.sh` on a fresh image: 25 checks passed. `apps/scripts/compose-check.sh`: 12 checks passed.
 - Every new rule was seen failing (17 mutations, each test run, the file put back):
 
   | Mutation                                                    | Failing test                      |
@@ -1771,7 +1776,7 @@ Found while building, decided by best practice:
 ### Results
 
 - Backend: `./mvnw -B clean verify` exit 0, 69 unit and 108 integration tests (104 + `OpenApiDocumentIT` 2, the
-  `ApiIT` 404, the `KeycloakIT` refresh). Smoke test 25 passed, `scripts/compose-check.sh` 12 passed.
+  `ApiIT` 404, the `KeycloakIT` refresh). Smoke test 25 passed, `apps/scripts/compose-check.sh` 12 passed.
 - Frontend, from `npm ci`: lint, type check, 10 unit tests, the drift check, the production build with its CSP, two
   browser tests (twice in a row): all exit 0.
 - Seen failing:
@@ -2123,7 +2128,7 @@ managers and members use; A7b holds the admin pages and the audit log. Each is o
   - `headers.json`: name and value of each header, for the CloudFront response headers policy of the platform phase.
 - **The local web edge:** `apps/frontend/Dockerfile` (the production build, then `nginxinc/nginx-unprivileged`, both
   pinned by digest) and `edge/nginx.conf`. It serves the static files and sends `/api/` to the API, as CloudFront's
-  path routing will. In `compose.yaml` as `web` on `127.0.0.1:8000`, UID 10001, read-only root filesystem.
+  path routing will. In `apps/compose.yaml` as `web` on `127.0.0.1:8000`, UID 10001, read-only root filesystem.
 - **Roboto from this origin** (`@fontsource/roboto` 5.3.1, latin 300/400/500) instead of Google Fonts; the unused
   Material Symbols link is gone.
 - **The production build writes no inline script and no inline style:**
@@ -2134,14 +2139,14 @@ managers and members use; A7b holds the admin pages and the audit log. Each is o
 - **Browser tests:**
   - they run against the edge;
   - each fails on any CSP violation (`e2e/fixtures.ts`);
-  - they run on a fresh database (`scripts/e2e.sh`, the same in CI);
+  - they run on a fresh database (`apps/scripts/e2e.sh`, the same in CI);
   - every data-changing test has its own demo user;
   - two new tests: a real approval, and admin changes.
 - **A bug the new approval test found:** after a decision the "approved" message vanished at once. `/approvals` and
   `/approvals/:id` are now one route (`approvalsMatcher`), so the page stays and keeps its message.
 - **CI:**
   - the frontend job runs the generator on the build;
-  - `frontend-e2e` runs `scripts/e2e.sh`;
+  - `frontend-e2e` runs `apps/scripts/e2e.sh`;
   - `compose-check.sh` starts only the API's stack;
   - Dependabot watches the edge's base images.
 
@@ -2212,9 +2217,9 @@ Permissions-Policy: accelerometer=(), camera=(), display-capture=(), geolocation
   header appears once.
 - **Violations collected in every page the test opens,** across navigations and on Keycloak's pages too
   (`exposeBinding` and an init script). A test with any violation fails. Keycloak's pages had none.
-- **A fresh database for every run: `scripts/e2e.sh`, used by CI as well.**
+- **A fresh database for every run: `apps/scripts/e2e.sh`, used by CI as well.**
   - Rejected: a Playwright global setup calling Docker. The tests run inside Playwright's image, without Docker, and
-    nothing in `apps/` may use `compose.yaml`.
+    nothing in `apps/` could use the root `compose.yaml` then (A9 moved it into `apps/`).
   - The script pins the Playwright image by digest. It stops if the image's version is not `@playwright/test`'s, so a
     Dependabot update of the package shows the image needs the same update.
 - **Each data-changing test has its own demo user (Szino's decision), not `workers: 1`.** Locally they ran with 6
@@ -2242,13 +2247,15 @@ Permissions-Policy: accelerometer=(), camera=(), display-capture=(), geolocation
   - after one warm-up sign-in, all 8 tests passed.
 
   It is the cold start under the parallel load, not the change. Rejected:
-  - a warm-up step in `scripts/e2e.sh`: it would hide the cold path and repeat the sign-in in shell;
+  - a warm-up step in `apps/scripts/e2e.sh`: it would hide the cold path and repeat the sign-in in shell;
   - fewer workers: it would also hide it.
 
 - The Material Symbols font was linked but never used: removed rather than self-hosted.
 - `compose-check.sh` now starts only the API's stack; the edge is checked by the browser tests.
 
 ### "Before the platform" additions (CloudFront)
+
+In the final list: `docs/before-the-platform.md` (A9).
 
 - **The response headers policy** is made from `headers.json` of the build being deployed, with "override origin" on,
   attached to both behaviours (S3 and `/api/*`).
@@ -2321,4 +2328,107 @@ export function approvalsMatcher(
     ? { consumed: segments, posParams: { id: segments[1] } }
     : { consumed: segments };
 }
+```
+
+## A9: the wrap-up
+
+### What was built
+
+- **`apps/` is self-contained** (Szino's decision during A9): the platform repository takes over `apps/` alone.
+  - `compose.yaml` moved to `apps/compose.yaml`; `scripts/` moved to `apps/scripts/`; `.sdkmanrc` moved to `apps/api/`
+    (`CLAUDE.md` already named it there).
+  - Only repository-level files stay in the root: `.github`, `docs`, `README.md`, `CLAUDE.md`, `LICENSE`, the ignore and
+    editor files.
+  - **The check:** `.github/scripts/check-apps-self-contained.py`, a CI step of `lint`.
+- **gitleaks in CI,** pinned by digest, over the whole history (it was run by hand before, once with `:latest`).
+- **The Maven repository for the image builds:**
+  - `backend` saves `~/.m2/repository`;
+  - `image` and `frontend-e2e` restore it and pass it as the `maven-repo` build context, like the wrapper's
+    `mvnw-dists`.
+- **The memory measured again with real endpoints** (A1b's promise): `apps/scripts/measure-load.sh`. The sign-in it
+  uses is shared with `compose-check.sh` (`apps/scripts/oidc-sign-in.sh`).
+- **`docs/before-the-platform.md`:** the final list, grouped. The cold start is on it, with readiness, the
+  `startupProbe` and `minReplicas`.
+- The closing state of `README.md`; check questions on "worker", the `apps/` rule and the cold start.
+
+### Why: the decisions
+
+- **The check of `apps/`** resolves every run of `../` from the file's own folder; climbing above `apps/` fails.
+  - Rejected: a list of forbidden names (`docs/`, `.github/`). Comments that point to the notes are harmless, and a list
+    would miss a new name.
+  - Known limit: a path relative to another folder (a script's working folder) is judged from the file's folder. Here
+    those folders are always at the same depth or deeper, so it errs on the safe side.
+- **All four root scripts moved,** not only the two named: `oidc-sign-in.sh` and `measure-load.sh` use the stack too.
+- **Only `backend` saves the Maven repository.** Its `verify` and `dependency:go-offline` fill it fully. `image` and
+  `frontend-e2e` use `actions/cache/restore`, so a partial repository can never be saved under the key.
+- **The load measurement has a warm-up phase.** With half a CPU the JIT needs minutes: in one JVM, three rounds of 15 s
+  gave `/api/me` 27, 84, then 153 requests a second. A single 60 s run measured mostly the warm-up (about 25 requests
+  a second in all).
+- **Readiness stays "can answer", not "is fast".** The cold start is answered by copies (at least two pods, `maxSurge`)
+  and by no CPU limit. Rejected: a warm-up before ready, which needs a guess of "fast enough" and a token.
+
+### Measurements
+
+The memory, `apps/scripts/measure-load.sh 90`:
+
+- the API as compose runs it: half a CPU, 768 MiB;
+- the biggest demo tenant, an admin, a manager and a member;
+- 16 connections on `me`, `tenant`, a week, a quarter's report, `approvals`, `audit` and `members`.
+
+| What                                          | Result                                                   |
+| --------------------------------------------- | -------------------------------------------------------- |
+| working set after the start                   | 200 MiB                                                  |
+| highest working set (warm-up and warm phases) | **288 MiB**, 38 % of 768 MiB (A1b, `/api/version`: 199)  |
+| first six requests at once after a restart    | 1.0–1.1 s each (A8, fresh stack and six browsers: 5.4 s) |
+| the next six                                  | 0.37–0.56 s                                              |
+| warm phase, all endpoints                     | about 59 requests a second, mean 210–350 ms, no error    |
+
+The limit stays at 768 MiB: far below the 85 % at which it would go up. ApacheBench ran on the same machine, so the
+throughput is a lower bound, not a sizing number.
+
+The Maven repository as a build context, measured on two new, empty BuildKit builders:
+
+| Build stage             | `dependency:go-offline` | The whole stage |
+| ----------------------- | ----------------------- | --------------- |
+| with `maven-repo`       | 4.1 s                   | 27 s            |
+| without (Maven Central) | 28.7 s                  | 51 s            |
+
+### Deviations from the plan
+
+- `.sdkmanrc` moved to `apps/api/`: it was in the root, though `CLAUDE.md` said `apps/api/.sdkmanrc`.
+- The two extra scripts moved with the two named (above).
+
+### Results
+
+- Seen failing:
+  - the `apps/` check, with three `../` from `apps/frontend/e2e/demo.ts` and one from `apps/compose.yaml`;
+  - gitleaks, with a token-shaped string in a scratch folder.
+- The exit codes of every check are in the pull request.
+
+### The code, with its comments
+
+`.github/scripts/check-apps-self-contained.py`:
+
+```python
+def escapes(path: str, text: str) -> list[str]:
+    """The "../" runs in text that climb above apps/ from the folder of path (apps/...)."""
+    depth = len(PurePosixPath(path).parent.parts) - 1  # folders below apps/
+    found = []
+    for match in UP.finditer(text):
+        ups = match.group(0).count("..")
+        if ups > depth:
+            line = text.count("\n", 0, match.start()) + 1
+            found.append(f"{path}:{line}: {ups} x '../' from depth {depth}")
+    return found
+```
+
+`apps/api/Dockerfile`: the cached repository comes in like the wrapper's Maven.
+
+```dockerfile
+# Empty here too: Maven downloads them. CI passes the repository its backend job saved
+# (--build-context maven-repo=~/.m2/repository), for the same reason as above (A9).
+FROM scratch AS maven-repo
+...
+    --mount=type=bind,from=maven-repo,target=/maven-repo \
+ && cp -a --update=none /maven-repo/. /root/.m2/repository/ \
 ```

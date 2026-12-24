@@ -11,17 +11,33 @@ The first argument decides what the process does (one image, several commands):
 | --------------- | --------------------------------------------------------------------------- | ----- |
 | `api` (default) | the web application                                                         | A1a   |
 | `migrate`       | applies the database migrations as the owner role, then exits (`0` or `1`)  | A2a   |
+| `create-tenant` | makes a tenant as the owner role and logs its id (`0`, `1`, `64`)           | A3    |
+| `add-member`    | adds a person to a tenant by e-mail, as the app role (`0`, `1`, `64`)       | A3    |
 | `seed-demo`     | writes the demo tenants into an empty database, then exits (`0`, `1`, `64`) | A2b   |
 | anything else   | prints the usage and exits with code `64`                                   | A1a   |
 
-The other operator commands (`create-tenant`, `add-member`) arrive in a later phase. Migrations never run when the API
-starts.
+Migrations never run when the API starts. Exit codes: `0` done, `1` refused or failed (the JSON log line says why),
+`64` a wrong command line (the usage goes to stderr).
+
+```bash
+create-tenant --name="Example Ltd" [--time-zone=Europe/Budapest] [--week-start=1..7] [--rounding=1|5|6|10|15|30]
+add-member --tenant=ID --email=admin@example.com --name="Ada Example" --role=admin|manager|member [--approver=E-MAIL]
+seed-demo [--anchor-week=YYYY-MM-DD] [--if-empty]
+```
+
+- `create-tenant` needs only the owner's settings (like `migrate`); its log line has the new id in `tenantId`.
+- `add-member` needs only the API's database settings. The approver must be an active admin or manager of the same
+  tenant. The person's account at the identity provider is made there, not here; the first sign-in with a verified
+  e-mail address links it.
+- `seed-demo --if-empty`: when the demo tenants are already there, write nothing and exit with `0` (for
+  `docker compose up`, which runs it on every start).
 
 ## Ports and endpoints
 
 | Port | Path           | What                                                           |
 | ---- | -------------- | -------------------------------------------------------------- |
 | 8080 | `/api/version` | the running build: `{"version": "0.1.0", "commit": "abc1234"}` |
+| 8080 | `/api/me`      | the signed-in member: id, tenant, e-mail, name, role           |
 | 8081 | `/healthz`     | liveness: the process is alive. Never touches the database.    |
 | 8081 | `/readyz`      | readiness: `200` when the database answers, `503` otherwise    |
 | 8081 | `/metrics`     | Prometheus metrics                                             |
@@ -34,21 +50,47 @@ starts.
   answers.
 - On SIGTERM the requests in flight get up to 25 seconds to finish.
 
+## Sign-in
+
+Every `/api` route except `/api/version` needs `Authorization: Bearer <access token>` from the identity provider
+(Keycloak locally, Cognito on the platform). No session, no cookie.
+
+| Answer | When                                                                                                           |
+| ------ | -------------------------------------------------------------------------------------------------------------- |
+| `401`  | no token, or a token that fails a check below; also while the provider's keys cannot be read                   |
+| `403`  | a valid token, but no membership (`urn:timeledger:problem:no-membership`), a deactivated one, or the role      |
+| `403`  | an unverified e-mail address that would have linked a membership (`urn:timeledger:problem:email-not-verified`) |
+
+The token checks: RS256 only (`none` and HMAC are refused); `exp` required, `exp` and `nbf` with 30 seconds of clock
+skew; the issuer; the client (`azp`, or `client_id` on Cognito); no ID tokens; a tenant claim that is a UUID. The keys
+come from the JWKS address when the first token arrives, are cached, and are read again for an unknown key id (key
+rotation). While they cannot be read, requests get `401` but `/readyz` stays `200`: a provider outage does not take
+the pods out.
+
+The tenant comes from the token. The member is found by the token's `sub`; at the first sign-in, a member added with
+`add-member` is linked by e-mail (case ignored, only with `email_verified: true`, only once, never overwritten). The
+role comes from the database, never from the token: admin > manager > member.
+
 ## Settings
 
 Only environment variables. A missing or invalid value stops the start with a message that names the variable.
 
-| Variable                     | Required | Default                                   | What                                                             |
-| ---------------------------- | -------- | ----------------------------------------- | ---------------------------------------------------------------- |
-| `TIMELEDGER_DB_HOST`         | yes      |                                           | database host                                                    |
-| `TIMELEDGER_DB_PORT`         | no       | `5432`                                    | database port                                                    |
-| `TIMELEDGER_DB_NAME`         | yes      |                                           | database name                                                    |
-| `TIMELEDGER_DB_USER`         | yes      |                                           | the **app's** database role (never the owner)                    |
-| `TIMELEDGER_DB_PASSWORD`     | yes      |                                           | its password                                                     |
-| `TIMELEDGER_DB_SSLMODE`      | no       | `verify-full`                             | `disable`, `require`, `verify-ca`, `verify-full`, ...            |
-| `TIMELEDGER_DB_SSLROOTCERT`  | no       | (the driver's default)                    | path of the CA bundle, for example the RDS bundle                |
-| `TIMELEDGER_DB_POOLSIZE`     | no       | `10`                                      | connections per process (1-100)                                  |
-| `TIMELEDGER_TRUSTED_PROXIES` | no       | private and loopback ranges (IPv4 + IPv6) | CIDR ranges whose `X-Forwarded-For` is believed, comma separated |
+| Variable                       | Required | Default                                   | What                                                             |
+| ------------------------------ | -------- | ----------------------------------------- | ---------------------------------------------------------------- |
+| `TIMELEDGER_DB_HOST`           | yes      |                                           | database host                                                    |
+| `TIMELEDGER_DB_PORT`           | no       | `5432`                                    | database port                                                    |
+| `TIMELEDGER_DB_NAME`           | yes      |                                           | database name                                                    |
+| `TIMELEDGER_DB_USER`           | yes      |                                           | the **app's** database role (never the owner)                    |
+| `TIMELEDGER_DB_PASSWORD`       | yes      |                                           | its password                                                     |
+| `TIMELEDGER_DB_SSLMODE`        | no       | `verify-full`                             | `disable`, `require`, `verify-ca`, `verify-full`, ...            |
+| `TIMELEDGER_DB_SSLROOTCERT`    | no       | (the driver's default)                    | path of the CA bundle, for example the RDS bundle                |
+| `TIMELEDGER_DB_POOLSIZE`       | no       | `10`                                      | connections per process (1-100)                                  |
+| `TIMELEDGER_TRUSTED_PROXIES`   | no       | private and loopback ranges (IPv4 + IPv6) | CIDR ranges whose `X-Forwarded-For` is believed, comma separated |
+| `TIMELEDGER_AUTH_ISSUER`       | yes      |                                           | the `iss` every token must have, exactly                         |
+| `TIMELEDGER_AUTH_JWKS_URI`     | yes      |                                           | the provider's public keys (`http` or `https`)                   |
+| `TIMELEDGER_AUTH_CLIENT_ID`    | yes      |                                           | the frontend's client id; tokens of other clients are refused    |
+| `TIMELEDGER_AUTH_CLIENT_CLAIM` | no       | `azp`                                     | the claim with the client id (`client_id` on Cognito)            |
+| `TIMELEDGER_AUTH_TENANT_CLAIM` | no       | `tenant_id`                               | the claim with the tenant's id                                   |
 
 `migrate` reads the same `TIMELEDGER_DB_HOST`, `_PORT`, `_NAME`, `_SSLMODE` and `_SSLROOTCERT`, plus:
 
@@ -58,8 +100,8 @@ Only environment variables. A missing or invalid value stops the start with a me
 | `TIMELEDGER_DB_OWNER_USER`     | yes      | the owner role, which runs the migrations                                          |
 | `TIMELEDGER_DB_OWNER_PASSWORD` | yes      | its password                                                                       |
 
-`migrate` never needs `TIMELEDGER_DB_PASSWORD`, and `api` never needs the owner's settings: give each process only its
-own. `seed-demo` is the exception: it is for local and demo databases only, and needs both (the API's settings plus
+`migrate` and `create-tenant` never need `TIMELEDGER_DB_PASSWORD`, and `api` and `add-member` never need the owner's
+settings: give each process only its own. The `TIMELEDGER_AUTH_*` settings are for `api` only. `seed-demo` is the exception: it is for local and demo databases only, and needs both (the API's settings plus
 `TIMELEDGER_DB_OWNER_USER` and `TIMELEDGER_DB_OWNER_PASSWORD`).
 
 Example of the error when settings are missing:
@@ -133,7 +175,7 @@ JSON, one object per line, on stdout. These names are stable: dashboards and ale
 | `status`     | request log                | the HTTP status                                                             |
 | `durationMs` | request log                | the time to answer                                                          |
 | `ip`         | request log                | the client's address (see `TIMELEDGER_TRUSTED_PROXIES`)                     |
-| `tenant`     | request log                | the tenant's id, never its name (empty until phase A3)                      |
+| `tenant`     | request log                | the token's tenant id, never its name (empty without a valid token)         |
 
 The health and metrics requests on the management port are not in the request log.
 
@@ -174,7 +216,8 @@ Suggested pod resources (from the measurements in `docs/project-notes.md`, phase
 read-only root filesystem, the AOT cache really used (`-XX:AOTMode=on`, so the JVM refuses to start otherwise), a TLS
 connection to PostgreSQL 18.7 with `sslmode=verify-full` against a CA made for the run (and a refused connection with
 a CA that did not sign the server), the database set up with `db/bootstrap.sql` and `migrate` (twice: the second
-run has nothing to do), the API as the app role, the ports and endpoints, `HEAD`, problem+json, JSON-only stdout, a stop within
+run has nothing to do), `seed-demo`, `create-tenant` as the owner only and `add-member` as the app role only, the API
+as the app role, `/api/me` without a token (a `401` problem), the ports and endpoints, `HEAD`, problem+json, JSON-only stdout, a stop within
 25 s with exit code 143, and exit code 64 for an unknown command. Needs docker, curl, openssl and jq.
 
 ## Build and test
@@ -195,8 +238,28 @@ Maven comes through the wrapper.
 - The tenant isolation tests (`RowLevelSecurityIT`, plain JDBC, and `TenantTransactionIT`, the real application
   context) run on a database set up like the platform's: `db/bootstrap.sql`, then the migrations as the owner role.
 - Routes used only by the tests live in `src/test` (`TestRoutesController`) and are never in the jar.
+- Sign-in tests use `TestIdentityProvider` (RSA keys and a JWKS endpoint in the test, which can rotate its key or go
+  down). `KeycloakIT` runs the real Keycloak with the committed realm and signs in like a browser.
+- `dev/keycloak/timeledger-realm.json` is generated from the demo data by `KeycloakRealmTest`; after a change to the
+  demo people: `./mvnw test -Dtest=KeycloakRealmTest -Dtimeledger.realm.write=true`.
 
 ## Run locally
+
+The easiest way is the repository's `compose.yaml` (from the repository root):
+
+```bash
+docker compose up --build    # PostgreSQL, Keycloak, bootstrap -> migrate -> seed-demo -> the API
+```
+
+- The API is on `http://localhost:8080`, its management port on `8081`, Keycloak on `http://localhost:8180`. All
+  ports are bound to `127.0.0.1` only.
+- Sign in as any demo person, for example `cili.thornaby@lindqvale.example.com`, with the password `demo`. Keycloak's
+  admin console: `admin` / `admin-local-only`.
+- **Every password in `compose.yaml` and the realm is a local demo value.** Never use them on a server.
+- `docker compose down -v` removes everything, the data included.
+- `scripts/compose-check.sh` (in the repository root) checks the whole stack, sign-in included; CI runs it.
+
+Without compose, by hand:
 
 ```bash
 docker run -d --name timeledger-db -e POSTGRES_PASSWORD=dev -p 5432:5432 postgres:18.7
@@ -210,9 +273,11 @@ TIMELEDGER_DB_USER=timeledger_app TIMELEDGER_DB_OWNER_USER=timeledger_owner TIME
   ./mvnw -q spring-boot:run -Dspring-boot.run.arguments=migrate
 TIMELEDGER_DB_USER=timeledger_app TIMELEDGER_DB_PASSWORD=dev-app TIMELEDGER_DB_OWNER_USER=timeledger_owner \
   TIMELEDGER_DB_OWNER_PASSWORD=dev-owner ./mvnw -q spring-boot:run -Dspring-boot.run.arguments=seed-demo
-TIMELEDGER_DB_USER=timeledger_app TIMELEDGER_DB_PASSWORD=dev-app ./mvnw spring-boot:run
+TIMELEDGER_DB_USER=timeledger_app TIMELEDGER_DB_PASSWORD=dev-app \
+  TIMELEDGER_AUTH_ISSUER=http://localhost:8180/realms/timeledger TIMELEDGER_AUTH_CLIENT_ID=timeledger-web \
+  TIMELEDGER_AUTH_JWKS_URI=http://localhost:8180/realms/timeledger/protocol/openid-connect/certs ./mvnw spring-boot:run
 curl -s localhost:8080/api/version
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8081/readyz
 ```
 
-The passwords here are for a local throw-away database only. Phase A3 adds a `docker compose` setup.
+The passwords here are for a local throw-away database only.

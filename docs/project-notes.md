@@ -209,6 +209,7 @@ at a time. These are the results. Each one names the rejected alternatives.
 - The backend of the members and tenant settings pages had no phase in the brief; it is in A4, before the frontend
   pages of A7 need it.
 - A2 is split in two, so each pull request stays reviewable.
+- `compose.yaml` came in A3 (Szino's decision), not A8: the sign-in needs Keycloak. A8 adds the frontend to it.
 - CI grows with every phase: each phase adds its own checks. The isolation tests, the heart of the project, run in CI
   from A2a.
 - **Dependabot:** this repository is public on its own, so it has its own Dependabot (A1: `maven`, `github-actions`,
@@ -222,6 +223,18 @@ Collected here as it grows; finished in A9.
 - PostgreSQL 19: check whether RDS offers it, then move the tests and the compose file together.
 - Cognito: does it rotate refresh tokens?
 - Cognito: the custom tenant attribute must not be writable by the app client.
+- **Cognito: the tenant, `email` and `email_verified` must be in the access token** (A3). The API reads only the access
+  token. Cognito puts custom attributes and `email_verified` only into the ID token unless a **Pre Token Generation
+  trigger, event version 2** adds them to the access token. Version 2 needs the **Essentials** feature plan (not
+  Lite). **Check the price before choosing it:** Essentials is billed per monthly active user, with 10,000 direct
+  sign-in users a month free per account or organization (50 for federated users), as AWS's pricing page says on
+  2026-12-24; the per-user price after that must be read from the page then. Also set `TIMELEDGER_AUTH_CLIENT_CLAIM`
+  to `client_id` (Cognito's access tokens have no `azp`).
+  - Rejected alternative: **find the tenant in the database by the token's `sub`.** `members` is behind row-level
+    security, and FORCE binds the owner too, so a lookup without a tenant set sees 0 rows. It would need a hole outside
+    row-level security (a `SECURITY DEFINER` function, a role with `BYPASSRLS`, or a table without row-level security)
+    exactly on the path that decides the tenant. The tenant claim from the provider keeps that path inside the rules.
+- Keycloak's `start-dev` in `compose.yaml` is for local use only (in-memory data, HTTP, demo passwords).
 - The image's resources, probes and TLS settings: see "A1b: the image", "Before the platform" additions.
 
 ## A0: the repository
@@ -1005,4 +1018,183 @@ List<String> dumped = dump();
 DemoData expected = DemoGenerator.generate(DemoGenerator.SEED, ANCHOR);
 assertThat(DemoData.checksum(dumped)).isEqualTo(expected.checksum());
 assertThat(DemoData.checksum(dumped)).isEqualTo(DemoGeneratorTest.CHECKSUM);
+```
+
+## A3: sign-in, Keycloak, memberships and roles
+
+### What was built
+
+- **Sign-in on `/api`** (`security/`): a bearer access token on every request, checked against the provider's keys
+  (JWKS), then the member from the database. `/api/version` stays public.
+  - `AuthProperties`: `TIMELEDGER_AUTH_ISSUER`, `_JWKS_URI`, `_CLIENT_ID`, `_CLIENT_CLAIM` (default `azp`),
+    `_TENANT_CLAIM` (default `tenant_id`). Registered only by the web application's security configuration, so the
+    operator commands do not need them.
+  - `TokenValidators`: expiry required, `exp`/`nbf` with 30 s skew, issuer, client, no ID tokens, a UUID tenant.
+  - `MembershipFilter` + `Memberships`: the tenant from the token, set with `TenantContext.runAs` for the rest of the
+    request; the member by `sub`; the first-sign-in link by e-mail; 403 problems.
+  - Roles from the database as `ROLE_ADMIN`/`ROLE_MANAGER`/`ROLE_MEMBER`, with the hierarchy admin > manager > member
+    and `@EnableMethodSecurity`.
+  - `GET /api/me`.
+  - The request log's `tenant` field is filled with the token's tenant id.
+- **The operator commands** `create-tenant` (owner only) and `add-member` (app role only), plus `seed-demo --if-empty`.
+- **The local stack** `compose.yaml` at the repository root: PostgreSQL, Keycloak with the generated realm, and
+  bootstrap → migrate → seed → api. `scripts/compose-check.sh` checks it end to end; CI runs it.
+- **The realm** `apps/api/dev/keycloak/timeledger-realm.json`, generated from the demo members by `KeycloakRealm`.
+- Tests: `AuthIT` (12), `ProviderOutageIT` (2), `KeyRotationIT` (2), `KeycloakIT` (2), `OperatorCommandsIT` (4),
+  `KeycloakRealmTest` (1); `SeedDemoIT` and `TimeledgerApplicationTest` extended.
+
+### Why: the decisions
+
+Szino decided (1)–(4) before the phase:
+
+1. **Keys from `jwk-set-uri`**, never read at start.
+   - **RS256 only.** The key selector accepts RS256 and nothing else; `none` and `HS256` tokens get 401 (tested).
+   - **30 s clock skew** for `exp` and `nbf`. Nimbus's own claims check is switched off (it allows 60 s), and Spring's
+     `JwtTimestampValidator(30 s)` does it. A token without `exp` is refused.
+   - **The provider down → 401, but `/readyz` stays 200.** An outage of the identity provider must not take every pod
+     out of the load balancer. Spring would answer **500** here (it rethrows the "could not read the keys" error);
+     the decoder turns that into a refused token (401) and logs a warning. Tested in `ProviderOutageIT`, which was
+     seen failing with the 500 first.
+   - **Key rotation:** an unknown `kid` makes Nimbus read the keys again. Tested in `KeyRotationIT`: seen failing with
+     a key source that reads only once.
+   - Nimbus limits the extra reads (about two per 30 s), so a flood of invented key ids cannot flood the provider. A
+     token in such a flood gets 401. The first version of the test did outage, recovery and rotation in one class and
+     hit that limit; the tests are now two classes.
+   - Short timeouts on the key reads (2 s connect, 3 s read): a hanging provider must not hold the request threads.
+2. **The tenant comes from the access token**, never from the database by `sub` (see "Before the platform" for why,
+   and for Cognito).
+3. **`create-tenant` as the owner**, with the new id set first (`select uuidv7()`, then
+   `TenantAwareJpaTransactionManager.setTenant`), because FORCE binds the owner too. `add-member` runs as the app role
+   through `TenantContext.callAs`. Each command needs only its own login (tested: `add-member` gets no owner password,
+   `create-tenant` no app password).
+4. **Compose** with images pinned by tag and digest, ports on `127.0.0.1` only, Keycloak `start-dev --import-realm`,
+   and `depends_on` with `service_completed_successfully`.
+
+Decided during the phase, by best practice:
+
+- **The member, not the token, has the role.** The token says who and which tenant; the database says what they may
+  do. A role in the token would need the provider to know the app's roles, and a change would wait for the next token.
+- **The first-sign-in link** follows the A0 rules: e-mail compared without case, only with `email_verified: true`,
+  only while `sub` is empty (`update ... where sub is null`, so a parallel first request cannot link twice), and an
+  audit row `member.linked`. A link is never overwritten: a second account with the same e-mail gets 403.
+- **Unknown `/api` paths are 401 without a token**, so a stranger cannot list the routes. A member gets the 404
+  problem. The tests for 404 and `UNMATCHED` now use paths outside `/api`.
+- **The ID token is refused** (`typ: ID` on Keycloak, `token_use: id` on Cognito): it is meant for the client, and
+  accepting it would let a client send the wrong token.
+- **Problems from the filters** (`Problems.write`) have the same fields as the controllers' (no `type` when it is
+  `about:blank`, no charset parameter, the `requestId`). A role check in a controller (`@PreAuthorize`) is a 403
+  problem, not a 500.
+- **Keycloak 26.8.3, not 26.8.4.** 26.8.4 was one day old; the repository waits 7 days for updates (Dependabot's
+  cooldown).
+- **The realm is generated** from the demo members, so its users always match `seed-demo`. A test compares the
+  committed file with the generated one. The file is in `.prettierignore` (Jackson's layout). In the realm:
+  - the client `timeledger-web` is public, with the code flow and PKCE S256 only (no password grant, no implicit
+    flow);
+  - mappers put `tenant_id`, `email` and `email_verified` into the **access token** only;
+  - the user profile makes `tenant_id` and `email` editable by an admin only, so a user cannot move into another tenant
+    or claim someone else's e-mail. `KeycloakIT` tries both through the account API and expects `read-only` errors;
+  - every user has the realm's default roles, as a user made in the admin console would (an import gives none). This
+    makes the account-console test real;
+  - every password is `demo`. Local only.
+- **Compose restarts cleanly.** The bootstrap service runs `bootstrap.sql` only when the owner role does not exist,
+  and `seed-demo --if-empty` exits with 0 when the demo tenants are there. Otherwise the second `docker compose up`
+  would stop at the first step. The API does not wait for Keycloak (it starts without the provider, by design).
+- **The compose services are hardened** like the platform's pods: read-only root filesystem, only `/tmp` writable,
+  `no-new-privileges`, all capabilities dropped, 768 MiB and half a CPU for the API.
+- **Dependabot also watches `compose.yaml`.** `KeycloakIT` and `TestDatabase` pin the same images; an update there is
+  copied in the same pull request (`apps/` cannot read a file outside it).
+
+### Deviations from the plan
+
+- `TenantContext.runAs` takes a `Work<X>` that may throw a checked exception (the filter chain throws `IOException`
+  and `ServletException`), instead of a `Runnable`. The same rules hold.
+- `create-tenant` sets the tenant with `TenantAwareJpaTransactionManager.setTenant` on its owner connection, as
+  `seed-demo` does, not with `runAs`: `runAs` binds the tenant for the app's own transactions, and the owner's
+  connection is not one of them. The statement is the same one.
+- New: `seed-demo --if-empty` (for compose), `scripts/compose-check.sh` and its CI step, `docker compose config` in the
+  lint job, the Dependabot entry for compose, and `.prettierignore`.
+- New: the image's AOT training run needs `TIMELEDGER_AUTH_*` training values (the start checks them).
+
+### How it works
+
+One request with a token:
+
+1. `BearerTokenAuthenticationFilter` takes the token; the decoder checks the signature (RS256, the cached keys) and
+   `TokenValidators`. Any failure: 401 with `WWW-Authenticate: Bearer error="invalid_token"` and a problem body.
+2. `MembershipFilter` reads the tenant claim, puts it into the request log, and runs the rest of the request inside
+   `TenantContext.runAs(tenant)`. Every transaction from here on has `app.tenant_id` set: the member lookup can only
+   see this tenant's members.
+3. `Memberships.resolve`: by `sub`; else link by verified e-mail; else 403. Deactivated: 403.
+4. The authentication is replaced by a `MemberAuthentication` with the member's role; `/api/**` needs `ROLE_MEMBER`
+   (every role has it through the hierarchy).
+
+### Results
+
+- `./mvnw -B clean verify`: exit 0. 39 unit tests and 67 integration tests, 0 failures (A2b: 38 and 45).
+- `apps/api/scripts/smoke-test.sh`: 26 checks passed, exit 0.
+- `scripts/compose-check.sh`: 12 checks passed, exit 0 (the first up, sign-in, `/api/me`, a second up, Keycloak down).
+- By hand with compose: a demo admin signed in through Keycloak; `/api/me` answered 200 with their data; the request
+  log had the tenant id; `docker compose down -v` took 1 s.
+- `actionlint`, `uvx zizmor`, `shellcheck`, `prettier --check`, `docker compose config`: all exit 0.
+- Every new rule was seen failing. Each mutation was made, its test run, and the file put back (21):
+
+  | Mutation                                          | Failing test                            |
+  | ------------------------------------------------- | --------------------------------------- |
+  | clock skew 60 s / 0 s                             | the token checks (both)                 |
+  | no issuer / client / ID-token / expiry check      | the token checks (each)                 |
+  | the key-read error rethrown (500)                 | `ProviderOutageIT`                      |
+  | a key source that reads the keys only once        | `KeyRotationIT`                         |
+  | an unverified e-mail links                        | the unverified e-mail test              |
+  | the link overwrites an existing `sub`             | "a link is never overwritten"           |
+  | a deactivated member allowed                      | the deactivated test                    |
+  | no `member.linked` audit row                      | the first sign-in test                  |
+  | no role hierarchy                                 | the roles test                          |
+  | no `requestId` in the filters' problems           | the 401 test                            |
+  | no tenant in the request log                      | the request log test                    |
+  | `--if-empty` ignored                              | `SeedDemoIT`                            |
+  | any time zone / no `tenant.created` audit row     | `OperatorCommandsIT` (each)             |
+  | any role may approve                              | `OperatorCommandsIT`                    |
+  | users may edit `tenant_id` / `email` in the realm | `KeycloakIT` (each: 204 instead of 400) |
+
+- **Not shown by a mutation:** RS256 only. Allowing HS256 as well would still refuse the HS256 test token, because the
+  provider publishes only an RSA key. The setting is in one line and the test checks the outcome.
+
+### The code, with its comments
+
+The provider down is a 401, not a 500 (`SecurityConfig`):
+
+```java
+return token -> {
+  try {
+    return decoder.decode(token);
+  } catch (BadJwtException bad) {
+    throw bad;
+  } catch (JwtException noKeys) {
+    // The keys could not be read: the provider is down, or a burst of unknown key ids hit
+    // Nimbus's limit. Spring would answer 500; the request gets 401 instead, and the pod stays
+    // ready, so an outage of the provider does not take every pod out of the load balancer.
+    LOG.warn("Could not read the identity provider's keys: {}", noKeys.getMessage());
+    throw new BadJwtException("The token cannot be checked now.", noKeys);
+  }
+};
+```
+
+The link at the first sign-in (`Memberships`):
+
+```java
+/** Links only a member without a {@code sub}: a link is made once and never overwritten. */
+private Optional<Row> link(String sub, String email) {
+  return jdbc.sql(
+          """
+          update members set sub = :sub
+           where lower(email) = lower(:email) and sub is null
+          returning id, tenant_id, email, display_name, role, active""")
+```
+
+The tenant for the rest of the request (`MembershipFilter`):
+
+```java
+// The validators have checked that the claim is a UUID.
+UUID tenant = UUID.fromString(token.getToken().getClaimAsString(tenantClaim));
+request.setAttribute(RequestLogFilter.TENANT_ATTRIBUTE, tenant.toString());
 ```

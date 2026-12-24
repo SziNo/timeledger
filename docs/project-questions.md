@@ -332,3 +332,63 @@ for local and demo databases. The API in production must never hold the owner's 
 change the schema.
 
 </details>
+
+## A3: sign-in, Keycloak, memberships and roles
+
+1. When Keycloak is down, why does the API answer 401 and still report `/readyz` as 200? What would happen if
+   `/readyz` checked Keycloak?
+
+<details>
+<summary>Answer</summary>
+
+Readiness says whether this pod can serve. Every pod depends on the same provider, so a readiness check on it would
+take every pod out of the load balancer at once: the whole app would be down, even `/api/version`, and recovery would
+wait for the probes. With 401 the pods stay in, and requests work again as soon as the keys can be read.
+
+</details>
+
+2. A member was added with `add-member`. Someone signs up at the provider with the same e-mail address but does not
+   verify it. What happens, and why?
+
+<details>
+<summary>Answer</summary>
+
+403 with `urn:timeledger:problem:email-not-verified`, and nothing is linked. If an unverified address could link, anyone
+could take over a membership by typing someone else's e-mail address.
+
+</details>
+
+3. Why is the tenant taken from the token and not looked up in the database by `sub`?
+
+<details>
+<summary>Answer</summary>
+
+`members` is behind row-level security with FORCE, which binds even the owner. Without a tenant set, a lookup sees 0
+rows. Finding the tenant by `sub` would need a hole outside row-level security (a `SECURITY DEFINER` function, a
+`BYPASSRLS` role or a table without row-level security), on exactly the path that decides the tenant. On Cognito the
+claim costs a Pre Token Generation trigger (Essentials plan), which is on the "Before the platform" list with its price
+check.
+
+</details>
+
+4. A token names a key id the API has not seen. What does the API do, and what stops an attacker from using that to
+   flood Keycloak?
+
+<details>
+<summary>Answer</summary>
+
+It reads the provider's keys again (that is how a key rotation arrives). Nimbus allows only about two extra reads in
+30 seconds; further tokens with unknown keys get 401 without a read.
+
+</details>
+
+5. Why does `compose.yaml` need `seed-demo --if-empty`?
+
+<details>
+<summary>Answer</summary>
+
+`docker compose up` runs the one-off services again on every start, and the API waits for `seed` with
+`service_completed_successfully`. Without the switch the second run exits with 1 (the demo tenants are there), and the
+API would never start.
+
+</details>

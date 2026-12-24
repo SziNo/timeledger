@@ -16,20 +16,20 @@ another company's data**, enforced in three independent places:
 
 Work in progress, built phase by phase. Each phase is one reviewed pull request.
 
-| Phase | What                                                                   | Status      |
-| ----- | ---------------------------------------------------------------------- | ----------- |
-| A0    | the repository, the docs                                               | done        |
-| A1a   | backend skeleton, minimal CI, required checks, Dependabot              | done        |
-| A1b   | the image: Dockerfile, start-time measurements, smoke test             | done        |
-| A2a   | data model, Flyway, row-level security, the two roles, isolation tests | done        |
-| A2b   | the demo data generator and `seed-demo`                                | in review   |
-| A3    | sign-in, Keycloak, tenant from the token, memberships and roles        | not started |
-| A4    | projects, time entries, members, tenant settings, the audit log        | not started |
-| A5    | timesheets, reports, CSV export                                        | not started |
-| A6    | frontend frame: Angular, OIDC login, week view, OpenAPI types          | not started |
-| A7    | frontend: approvals, reports, admin pages, audit log                   | not started |
-| A8    | full `docker compose`, complete CI, CSP measured in a browser          | not started |
-| A9    | wrap-up and the "Before the platform" list                             | not started |
+| Phase | What                                                                    | Status      |
+| ----- | ----------------------------------------------------------------------- | ----------- |
+| A0    | the repository, the docs                                                | done        |
+| A1a   | backend skeleton, minimal CI, required checks, Dependabot               | done        |
+| A1b   | the image: Dockerfile, start-time measurements, smoke test              | done        |
+| A2a   | data model, Flyway, row-level security, the two roles, isolation tests  | done        |
+| A2b   | the demo data generator and `seed-demo`                                 | in review   |
+| A3    | sign-in, Keycloak in compose, tenant from the token, memberships, roles | in review   |
+| A4    | projects, time entries, members, tenant settings, the audit log         | not started |
+| A5    | timesheets, reports, CSV export                                         | not started |
+| A6    | frontend frame: Angular, OIDC login, week view, OpenAPI types           | not started |
+| A7    | frontend: approvals, reports, admin pages, audit log                    | not started |
+| A8    | full `docker compose`, complete CI, CSP measured in a browser           | not started |
+| A9    | wrap-up and the "Before the platform" list                              | not started |
 
 ## Stack
 
@@ -44,7 +44,11 @@ Work in progress, built phase by phase. Each phase is one reviewed pull request.
 apps/api/        the backend (see apps/api/README.md)
 apps/frontend/   the Angular app                      (from A6)
 docs/            brief, notes, questions, the log
+scripts/         checks of the whole repository (compose-check.sh)
+compose.yaml     the local stack: PostgreSQL, Keycloak, the API with the demo data (local only)
 ```
+
+Run it locally: `docker compose up --build`, then see [`apps/api/README.md`](apps/api/README.md#run-locally).
 
 ## Documentation
 

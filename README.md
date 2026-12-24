@@ -24,8 +24,8 @@ Work in progress, built phase by phase. Each phase is one reviewed pull request.
 | A2a   | data model, Flyway, row-level security, the two roles, isolation tests  | done        |
 | A2b   | the demo data generator and `seed-demo`                                 | done        |
 | A3    | sign-in, Keycloak in compose, tenant from the token, memberships, roles | done        |
-| A4a   | projects, members, tenant settings, the audit log (the admin API)       | in review   |
-| A4b   | time entries, the week view, rounding, copy last week                   | not started |
+| A4a   | projects, members, tenant settings, the audit log (the admin API)       | done        |
+| A4b   | time entries, the week view, rounding, copy last week                   | in review   |
 | A5    | timesheets, reports, CSV export                                         | not started |
 | A6    | frontend frame: Angular, OIDC login, week view, OpenAPI types           | not started |
 | A7    | frontend: approvals, reports, admin pages, audit log                    | not started |

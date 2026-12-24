@@ -1132,7 +1132,7 @@ One request with a token:
 ### Results
 
 - `./mvnw -B clean verify`: exit 0. 39 unit tests and 67 integration tests, 0 failures (A2b: 38 and 45).
-- `apps/api/scripts/smoke-test.sh`: 26 checks passed, exit 0.
+- `apps/api/scripts/smoke-test.sh`: 25 checks passed, exit 0. (Corrected in A4b: first written as 26, a miscount.)
 - `scripts/compose-check.sh`: 12 checks passed, exit 0 (the first up, sign-in, `/api/me`, a second up, Keycloak down).
 - By hand with compose: a demo admin signed in through Keycloak; `/api/me` answered 200 with their data; the request
   log had the tenant id; `docker compose down -v` took 1 s.
@@ -1277,7 +1277,8 @@ Decided by best practice (the rules come from the A0 decisions):
 ### Results
 
 - `./mvnw -B clean verify`: exit 0. 39 unit tests and 78 integration tests, 0 failures (A3: 39 and 67).
-- `apps/api/scripts/smoke-test.sh` on a fresh image (it runs `migrate`, so V2 too): 26 checks passed.
+- `apps/api/scripts/smoke-test.sh` on a fresh image (it runs `migrate`, so V2 too): 25 checks passed. (Corrected in
+  A4b: first written as 26, a miscount.)
 - `scripts/compose-check.sh`: 12 checks passed.
 - Every new rule was seen failing (18 mutations, each test run, the file put back):
 
@@ -1328,5 +1329,129 @@ boolean staysActiveAdmin = change.active() && change.role().equals("admin");
 if (wasActiveAdmin && !staysActiveAdmin && members.countByRoleAndActiveTrue("admin") <= 1) {
   throw ApiProblem.conflict(
       LAST_ADMIN, "The tenant must keep at least one active admin.", "role", "last admin");
+}
+```
+
+## A4b: time entries and the week view's API
+
+### What was built
+
+- `GET /api/weeks/{weekStart}`: a member's own week: its state (`draft`, `submitted`, `approved`, `rejected`), the
+  entries, the minutes per day and in all, and the projects they can log time on.
+- `POST /api/entries`, `PUT /api/entries/{id}`, `DELETE /api/entries/{id}?version=`: their own entries.
+- `POST /api/weeks/{weekStart}/copy-previous`: copy last week's rows.
+- `Rounding`: the tenant's rounding rule.
+- `V3__entry_versions.sql`: a `version` on `time_entries`.
+- Tests: `RoundingTest` (18 cases), `WeeksApiIT` (9).
+
+### Why: the decisions
+
+Szino decided:
+
+- **Rounding (A4):** to the nearest unit, half way up, at least one unit. With 15-minute units: 7 → 15, 22 → 15,
+  23 → 30. It is whole-number arithmetic, so half way is exact:
+
+  ```java
+  // Twice the minutes against twice the unit, in whole numbers: half way rounds up exactly.
+  int units = (2 * minutes + unit) / (2 * unit);
+  return Math.max(1, units) * unit;
+  ```
+
+  The rounded value is stored (A0), so what a member sees is what is approved. Rejected: rounding with `double` and
+  `Math.round` (right here, but a reader has to think about floating point to trust it).
+
+- **Optimistic locking on entries too** (A4): `PUT` and `DELETE` name the version; `409 stale` otherwise. A `DELETE`
+  has no body, so the version is a query parameter.
+- **The 24-hour limit locks the week's timesheet row** (`FOR UPDATE`), independent of the versions (A4). A save
+  makes the row if it is missing (`insert ... on conflict do nothing`), locks it, sums the day, and then writes. Two
+  saves of one member in one week wait for each other, so they cannot pass 24 hours together. Rejected: a database
+  constraint (a sum over rows is not a `CHECK`); `SERIALIZABLE` for these transactions (retries in the app for one
+  rule).
+- **Copying last week (A4b):** the project and the minutes, never the note; it never overwrites an existing entry
+  and skips archived projects. The answer lists what was created and what was skipped, with a reason: `exists`,
+  `project-unavailable` (archived, or the member left it), `future`, `day-full`.
+
+Decided by best practice, from the A0 rules:
+
+- **A date may be up to the end of the current week**, in the tenant's time zone ("now" comes from a `Clock` bean,
+  so the tests fix it at Wednesday 16 December 2026). Rejected: the end of today (a member could not fill in a
+  planned day off in advance).
+- **Only the member's own entries.** Another member's entry is `404`, as if it did not exist; another tenant's is
+  hidden by row-level security anyway. Managers and admins read others' weeks in A5 (approvals and reports).
+- **A submitted or approved week is read-only** (`409 week-locked`), a rejected one can be changed again (A0).
+  `GET` says `editable`, so the UI can grey it out.
+- **An entry stays in its week.** A change may move it to another day of the same week, not to another week: that
+  would change two timesheets in one call.
+- **Time goes only on a project the member is on and that is not archived.** Not on the project is `400` (the
+  field is wrong); archived is `409 project-archived` (the project's state). The same rule decides which projects the
+  week offers.
+- **An entry on an archived project or a project the member left can still be deleted**, so a mistake can be
+  undone. A change must name an open project.
+- **Every entry change has an audit row** (`entry.created`, `entry.updated` with the fields that changed,
+  `entry.deleted`, `week.copied` with the counts). A change that changes nothing writes nothing.
+
+### Deviations from the plan
+
+- None in scope. New: `TimeConfig` (the `Clock` bean).
+- The smoke test has 25 checks, not 26 as written in A3 and A4a: a miscount, corrected there.
+
+### Results
+
+- `./mvnw -B clean verify`: exit 0. 57 unit tests (39 + the 18 rounding cases) and 87 integration tests (78 + 9),
+  0 failures.
+- `WeeksApiIT` three times in a row: green each time.
+- `apps/api/scripts/smoke-test.sh` on a fresh image (with V3): 25 checks passed. `scripts/compose-check.sh`: 12
+  checks passed.
+- Every new rule was seen failing (18 mutations, each test run, the file put back):
+
+  | Mutation                                          | Failing test                                     |
+  | ------------------------------------------------- | ------------------------------------------------ |
+  | rounding down instead of half way up              | `RoundingTest`                                   |
+  | no minimum of one unit                            | `RoundingTest`                                   |
+  | no `FOR UPDATE` (three runs)                      | ten saves at once: more than 8 of 10 got through |
+  | no 24-hour check                                  | the 24-hour test                                 |
+  | dates after this week allowed                     | the date and project test                        |
+  | any project / an archived project                 | the date and project test (each)                 |
+  | a submitted week editable / a rejected one locked | the read-only test (each)                        |
+  | an old version accepted                           | the change and delete test                       |
+  | another member's entry found                      | the change and delete test                       |
+  | an entry moved to another week                    | the change and delete test                       |
+  | the note copied / existing rows copied over       | the copy test (each)                             |
+  | archived projects copied                          | the copy test                                    |
+  | days after this week copied                       | the copy into next week test                     |
+  | archived projects offered in the week             | the empty week test                              |
+  | every member's entries in the week                | the rounding test                                |
+
+  The archived-projects mutation first survived: the test had no archived project. The case was added, then caught.
+
+### The code, with its comments
+
+The 24-hour limit (`Weeks`):
+
+```java
+/**
+ * Makes the week's timesheet if it is not there yet, then locks it until the end of the
+ * transaction. Every save of this member in this week waits here for the one before it.
+ */
+private Sheet lockWeek(Member member, LocalDate weekStart) {
+  jdbc.sql("""
+      insert into timesheets (tenant_id, member_id, week_start)
+      values (:tenant, :member, :week) on conflict do nothing""") ...
+  Sheet sheet = jdbc.sql("""
+      select id, status from timesheets
+       where member_id = :member and week_start = :week for update""") ...
+```
+
+Copying, never overwriting (`Weeks.copyPrevious`):
+
+```java
+if (!open.contains(source.projectId())) {
+  reason = "project-unavailable";
+} else if (date.isAfter(lastDay)) {
+  reason = "future";
+} else if (!taken.add(source.projectId() + "@" + date)) {
+  reason = "exists";
+} else if (totals.getOrDefault(date, 0) + minutes > DAY) {
+  reason = "day-full";
 }
 ```

@@ -439,3 +439,48 @@ row; a deep offset also makes the database read and skip all the rows before it.
 right after the last row seen, and every page costs the same.
 
 </details>
+
+## A4b: time entries and the week view
+
+1. With 15-minute units, what is stored for 7, 22 and 23 minutes, and why?
+
+<details>
+<summary>Answer</summary>
+
+15, 15 and 30. 7 is less than one unit, and an entry is at least one unit. 22 is below half way (22.5), so it goes
+down to 15; 23 is above it, so it goes up to 30. Exactly half way (for example 5 minutes with 10-minute units) goes up.
+
+</details>
+
+2. Two browser tabs save 180 minutes on the same day at the same moment, and the day already has 1,300 minutes. What
+   stops both from being saved?
+
+<details>
+<summary>Answer</summary>
+
+Each save locks the week's timesheet row (`select ... for update`) before it sums the day. The second waits until the
+first commits, then sees 1,480 minutes and answers `409 day-full`. Without the lock, both would read 1,300 and both
+would write. The test sends ten saves at once and expects exactly eight.
+
+</details>
+
+3. Why is the version of a `DELETE` a query parameter and not in the body?
+
+<details>
+<summary>Answer</summary>
+
+A body on `DELETE` has no defined meaning in HTTP, and some proxies and clients drop it. A query parameter always
+arrives.
+
+</details>
+
+4. Copying last week finds an entry on a project that was archived since. What happens?
+
+<details>
+<summary>Answer</summary>
+
+It is skipped with the reason `project-unavailable`; nothing is written for it. The answer lists every skipped row, so
+the UI can say what was not copied. The note is never copied, and a day that already has an entry on the project is
+skipped (`exists`), never overwritten.
+
+</details>

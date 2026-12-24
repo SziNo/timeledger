@@ -16,6 +16,10 @@
 }
 
 .frame {
+  mat-sidenav {
+    width: 12rem;
+  }
+
   height: calc(100vh - 64px);
 }
 

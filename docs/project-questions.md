@@ -599,3 +599,48 @@ attacker is first, the user's next refresh fails and they have to sign in again:
 silent.
 
 </details>
+
+## A6b: the week view
+
+1. Why does the week view keep dates as `"2026-12-21"` strings instead of `Date` objects?
+
+<details>
+<summary>Answer</summary>
+
+A `Date` is an instant. Its getters and its default formats use the browser's time zone, so the same `Date` is the
+21st in Budapest and the 20th in Los Angeles. A date string has no time zone: arithmetic on it is done in UTC
+(`setUTCDate`) and it is formatted with `timeZone: 'UTC'`, so it never moves.
+
+</details>
+
+2. A member of a Budapest tenant works from New York. At 20:00 on Sunday in New York, which week does `/week` show,
+   and why?
+
+<details>
+<summary>Answer</summary>
+
+The next week (if the tenant starts its weeks on Monday): in Budapest it is already 02:00 on Monday, and "today" comes
+from the tenant's time zone. The API decides "the future" the same way, so the page and the API agree.
+
+</details>
+
+3. Why did the "days counted on the local clock" mutation survive in Kiritimati but fail in Budapest?
+
+<details>
+<summary>Answer</summary>
+
+Kiritimati has no summer time, so a local day is always 24 hours. In Budapest the day of the clock change has 23
+hours: counting on the local clock lands an hour early, which is the day before at midnight UTC. A time zone test
+needs a zone that has the problem.
+
+</details>
+
+4. The Dockerfile already had a cache mount on `/root/.m2`. Why did the image job still download Maven every time?
+
+<details>
+<summary>Answer</summary>
+
+A BuildKit cache mount lives in the builder, and every GitHub runner starts with an empty one. The job now restores
+`~/.m2/wrapper` with `actions/cache` and passes it to the build as a named build context (`mvnw-dists`).
+
+</details>

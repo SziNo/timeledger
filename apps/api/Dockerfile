@@ -5,6 +5,12 @@
 # Build:  docker buildx build --platform linux/amd64 --build-arg GIT_COMMIT=abc1234 -t timeledger-api .
 # The measurements behind these choices are in docs/project-notes.md (phase A1b).
 
+# --- The Maven Wrapper's download (the Maven zip) ------------------------------------------------
+# Empty here: mvnw downloads Maven itself. CI passes its cached copy instead
+# (--build-context mvnw-dists=~/.m2/wrapper/dists), because a fresh runner's BuildKit cache is
+# empty and repo.maven.apache.org sometimes fails or answers 429.
+FROM scratch AS mvnw-dists
+
 # --- Build: compile and package (the tests run in CI's backend job, not here) -------------------
 FROM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:4b8048a40721206a8880e8cd3a6a699fb3d94be4afb5c8ff587bbd8b303149a1 AS build
 WORKDIR /build
@@ -14,7 +20,11 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
-RUN --mount=type=cache,target=/root/.m2 ./mvnw --batch-mode --quiet dependency:go-offline
+RUN --mount=type=cache,target=/root/.m2 \
+    --mount=type=bind,from=mvnw-dists,target=/mvnw-dists \
+    mkdir -p /root/.m2/wrapper/dists \
+ && cp -a --update=none /mvnw-dists/. /root/.m2/wrapper/dists/ \
+ && ./mvnw --batch-mode --quiet dependency:go-offline
 COPY src/ src/
 # There is no .git folder in the build context: the commit comes as a build argument and becomes
 # git.properties, which /api/version reads.

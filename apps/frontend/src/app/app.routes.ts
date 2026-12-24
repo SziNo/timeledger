@@ -13,7 +13,12 @@ export const routes: Routes = [
     canActivateChild: [autoLoginPartialRoutesGuard],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'week' },
-      { path: 'week', component: Placeholder, data: { title: 'My week', phase: 'A6b' } },
+      // Each page is its own chunk: the first load carries the frame and the sign-in only.
+      { path: 'week', loadComponent: () => import('./week/week-page').then((m) => m.WeekPage) },
+      {
+        path: 'week/:weekStart',
+        loadComponent: () => import('./week/week-page').then((m) => m.WeekPage),
+      },
       { path: 'approvals', component: Placeholder, data: { title: 'Approvals', phase: 'A7' } },
       { path: 'reports', component: Placeholder, data: { title: 'Reports', phase: 'A7' } },
       { path: 'admin', component: Placeholder, data: { title: 'Administration', phase: 'A7' } },

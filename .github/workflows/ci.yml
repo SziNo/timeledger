@@ -31,6 +31,11 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .sdkmanrc
+      # The Maven Wrapper's Maven (~/.m2/wrapper): downloaded once per wrapper version, not per run.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ hashFiles('apps/api/.mvn/wrapper/maven-wrapper.properties') }}
       - name: Show the Java version
         run: java -version
       # Static checks, unit tests, integration tests on PostgreSQL 18 (Testcontainers).
@@ -47,6 +52,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The Maven Wrapper's Maven (~/.m2/wrapper): downloaded once per wrapper version, not per run.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ hashFiles('apps/api/.mvn/wrapper/maven-wrapper.properties') }}
+      # Fills the cache on a miss: mvnw checks the zip's SHA-256 before it unpacks it.
+      - name: Download the Maven Wrapper's Maven
+        working-directory: apps/api
+        run: ./mvnw --batch-mode --version
       # linux/amd64: the platform's nodes are amd64. The image is only built and tested here;
       # pushing it to a registry is the platform repository's job.
       - name: Build the image
@@ -54,6 +68,7 @@ jobs:
           GIT_COMMIT: ${{ github.sha }}
         run: >-
           docker buildx build --platform linux/amd64 --load
+          --build-context "mvnw-dists=$HOME/.m2/wrapper/dists"
           --build-arg "GIT_COMMIT=${GIT_COMMIT::7}"
           --tag timeledger-api:ci apps/api
       - name: Smoke test
@@ -103,7 +118,7 @@ jobs:
   frontend-e2e:
     name: frontend-e2e
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -116,13 +131,26 @@ jobs:
       - name: Install
         working-directory: apps/frontend
         run: npm ci && npx playwright install --with-deps chromium
-      # Only Keycloak: the sign-in tests need no API.
-      - name: Start Keycloak
-        run: docker compose up --detach --wait keycloak
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ hashFiles('apps/api/.mvn/wrapper/maven-wrapper.properties') }}
+      - name: Download the Maven Wrapper's Maven
+        working-directory: apps/api
+        run: ./mvnw --batch-mode --version
+      # The image compose.yaml runs, built here with the cached Maven; compose then finds it.
+      - name: Build the API image
+        run: >-
+          docker buildx build --load
+          --build-context "mvnw-dists=$HOME/.m2/wrapper/dists"
+          --tag timeledger-api:local apps/api
+      # The whole local stack: the week test needs the API with the demo data.
+      - name: Start the local stack
+        run: docker compose up --detach --wait
       - name: Browser tests
         working-directory: apps/frontend
         run: npm run e2e
-      - name: Stop Keycloak
+      - name: Stop the local stack
         if: always()
         run: docker compose down --volumes
 

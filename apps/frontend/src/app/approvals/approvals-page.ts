@@ -7,7 +7,7 @@ import { Router, RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
 import { isStale, problemText } from '../http/problem';
 import { TenantService } from '../tenant.service';
-import { UI_LOCALE, formatDay, formatWeek } from '../week/calendar';
+import { formatDay, formatInstant, formatWeek } from '../week/calendar';
 import { formatMinutes } from '../week/duration';
 import { ApprovalsApi, Pending, Sheet, SheetState } from './approvals-api';
 
@@ -83,16 +83,7 @@ export class ApprovalsPage {
 
   /** "21 Dec, 16:05" in the tenant's time zone. */
   protected formatInstant(instant: string | null): string {
-    if (!instant) {
-      return '';
-    }
-    return new Intl.DateTimeFormat(UI_LOCALE, {
-      timeZone: this.tenant.settings()?.timeZone ?? 'UTC',
-      day: 'numeric',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(instant));
+    return instant ? formatInstant(instant, this.tenant.settings()?.timeZone ?? 'UTC') : '';
   }
 
   protected approve(): void {

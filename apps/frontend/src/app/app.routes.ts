@@ -1,6 +1,5 @@
 import { Routes } from '@angular/router';
 import { autoLoginPartialRoutesGuard } from 'angular-auth-oidc-client';
-import { Placeholder } from './pages/placeholder';
 
 /**
  * Every page needs a signed-in user: without tokens in memory (a new tab, a reload), the guard
@@ -31,7 +30,29 @@ export const routes: Routes = [
         path: 'reports',
         loadComponent: () => import('./reports/reports-page').then((m) => m.ReportsPage),
       },
-      { path: 'admin', component: Placeholder, data: { title: 'Administration', phase: 'A7b' } },
+      {
+        path: 'admin',
+        loadComponent: () => import('./admin/admin-page').then((m) => m.AdminPage),
+        children: [
+          { path: '', pathMatch: 'full', redirectTo: 'members' },
+          {
+            path: 'members',
+            loadComponent: () => import('./admin/members-page').then((m) => m.MembersPage),
+          },
+          {
+            path: 'projects',
+            loadComponent: () => import('./admin/projects-page').then((m) => m.ProjectsPage),
+          },
+          {
+            path: 'settings',
+            loadComponent: () => import('./admin/settings-page').then((m) => m.SettingsPage),
+          },
+          {
+            path: 'audit',
+            loadComponent: () => import('./admin/audit-page').then((m) => m.AuditPage),
+          },
+        ],
+      },
       { path: '**', redirectTo: 'week' },
     ],
   },

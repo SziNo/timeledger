@@ -33,6 +33,15 @@ export function demoManager(): string {
   return email;
 }
 
+/** An admin of Lindqvale Ltd. */
+export function demoAdmin(): string {
+  const email = 'cili.thornaby@lindqvale.example.com';
+  if (!realmEmails().includes(email)) {
+    throw new Error(`${email} is not in the realm: the demo data changed`);
+  }
+  return email;
+}
+
 /** Opens the app, signs in at Keycloak, and waits until the app shows the user. */
 export async function signIn(page: Page, email: string, path = '/'): Promise<void> {
   await page.goto(path);

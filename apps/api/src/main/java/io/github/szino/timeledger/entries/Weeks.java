@@ -1,14 +1,12 @@
 package io.github.szino.timeledger.entries;
 
 import io.github.szino.timeledger.audit.AuditLog;
+import io.github.szino.timeledger.entries.WeekCalendar.Rules;
 import io.github.szino.timeledger.projects.Projects;
 import io.github.szino.timeledger.security.Member;
 import io.github.szino.timeledger.web.ApiProblem;
 import java.time.Clock;
-import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.ZoneId;
-import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -79,8 +77,6 @@ public class Weeks {
 
   public record Copied(List<Entry> created, List<Skipped> skipped) {}
 
-  private record Rules(DayOfWeek firstDay, int rounding, ZoneId zone) {}
-
   private record Sheet(UUID id, String status) {}
 
   /** A week with no timesheet row yet is a draft. */
@@ -89,19 +85,26 @@ public class Weeks {
   private final TimeEntryRepository entries;
   private final JdbcClient jdbc;
   private final AuditLog audit;
+  private final WeekCalendar calendar;
   private final Clock clock;
 
-  Weeks(TimeEntryRepository entries, JdbcClient jdbc, AuditLog audit, Clock clock) {
+  Weeks(
+      TimeEntryRepository entries,
+      JdbcClient jdbc,
+      AuditLog audit,
+      WeekCalendar calendar,
+      Clock clock) {
     this.entries = entries;
     this.jdbc = jdbc;
     this.audit = audit;
+    this.calendar = calendar;
     this.clock = clock;
   }
 
   @Transactional(readOnly = true)
   public Week week(Member member, LocalDate weekStart) {
-    Rules rules = rules();
-    checkWeekStart(rules, weekStart);
+    Rules rules = calendar.rules();
+    WeekCalendar.checkWeekStart(rules, weekStart);
     SheetState sheet =
         jdbc.sql(
                 """
@@ -132,11 +135,11 @@ public class Weeks {
 
   @Transactional
   public Entry create(Member member, Input input) {
-    Rules rules = rules();
+    Rules rules = calendar.rules();
     checkDate(rules, input.date());
     checkProject(member, input.projectId());
     int minutes = Rounding.round(input.minutes(), rules.rounding());
-    Sheet sheet = lockWeek(member, weekStartOf(rules, input.date()));
+    Sheet sheet = lockWeek(member, WeekCalendar.weekStartOf(rules, input.date()));
     checkDay(member, input.date(), NONE, minutes);
     TimeEntry entry =
         entries.saveAndFlush(
@@ -160,10 +163,10 @@ public class Weeks {
   /** Changes an own entry; its date may move only inside its week. */
   @Transactional
   public Entry change(Member member, UUID id, Input input, long version) {
-    Rules rules = rules();
+    Rules rules = calendar.rules();
     TimeEntry entry = find(member, id, version);
-    LocalDate week = weekStartOf(rules, entry.date());
-    if (!weekStartOf(rules, input.date()).equals(week)) {
+    LocalDate week = WeekCalendar.weekStartOf(rules, entry.date());
+    if (!WeekCalendar.weekStartOf(rules, input.date()).equals(week)) {
       throw ApiProblem.invalid("date", "must stay in the entry's week");
     }
     checkDate(rules, input.date());
@@ -187,9 +190,9 @@ public class Weeks {
   /** Deletes an own entry; also one on a project that is archived or that they left. */
   @Transactional
   public void delete(Member member, UUID id, long version) {
-    Rules rules = rules();
+    Rules rules = calendar.rules();
     TimeEntry entry = find(member, id, version);
-    lockWeek(member, weekStartOf(rules, entry.date()));
+    lockWeek(member, WeekCalendar.weekStartOf(rules, entry.date()));
     entries.delete(entry);
     entries.flush();
     Map<String, Object> details = new LinkedHashMap<>();
@@ -207,10 +210,10 @@ public class Weeks {
    */
   @Transactional
   public Copied copyPrevious(Member member, LocalDate weekStart) {
-    Rules rules = rules();
-    checkWeekStart(rules, weekStart);
+    Rules rules = calendar.rules();
+    WeekCalendar.checkWeekStart(rules, weekStart);
     Sheet sheet = lockWeek(member, weekStart);
-    LocalDate lastDay = currentWeekStart(rules).plusDays(6);
+    LocalDate lastDay = calendar.currentWeekStart(rules).plusDays(6);
     Set<UUID> open = new HashSet<>();
     loggable(member).forEach(project -> open.add(project.id()));
     Set<String> taken = new HashSet<>();
@@ -265,31 +268,9 @@ public class Weeks {
 
   // --- The rules -----------------------------------------------------------------------------
 
-  private Rules rules() {
-    return jdbc.sql("select week_start, rounding_minutes, time_zone from tenants")
-        .query((row, n) ->
-            new Rules(DayOfWeek.of(row.getInt(1)), row.getInt(2), ZoneId.of(row.getString(3))))
-        .single();
-  }
-
-  private static LocalDate weekStartOf(Rules rules, LocalDate date) {
-    return date.with(TemporalAdjusters.previousOrSame(rules.firstDay()));
-  }
-
-  private LocalDate currentWeekStart(Rules rules) {
-    return weekStartOf(rules, LocalDate.now(clock.withZone(rules.zone())));
-  }
-
-  private static void checkWeekStart(Rules rules, LocalDate weekStart) {
-    if (weekStart.getDayOfWeek() != rules.firstDay()) {
-      throw ApiProblem.invalid(
-          "weekStart", "must be the first day of a week (" + rules.firstDay() + ")");
-    }
-  }
-
   /** Not after the end of the current week, in the tenant's time zone. */
   private void checkDate(Rules rules, LocalDate date) {
-    if (date.isAfter(currentWeekStart(rules).plusDays(6))) {
+    if (date.isAfter(calendar.currentWeekStart(rules).plusDays(6))) {
       throw ApiProblem.invalid("date", "must not be after the end of this week");
     }
   }

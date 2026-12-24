@@ -734,25 +734,28 @@ their own users they are really independent, so they can run in parallel and in 
 
 ## A8: the web edge and the security headers
 
-1. **For Szino, a decision:** autoCsp's loader is an inline script whose hash changes with every build, so on
-   CloudFront the response headers policy must change with every frontend deployment, in step with `index.html`.
-   Turning autoCsp off leaves no inline script at all: `script-src 'self'` alone, and one policy for every build.
-   Keep autoCsp (as asked for A8), or turn it off?
+1. autoCsp's loader is an inline script whose hash changes with every build. Keep autoCsp, or turn it off?
 
 <details>
 <summary>Answer</summary>
 
-Open: Szino decides. A8 keeps autoCsp and its hash, as asked; the deployment order is in "Before the platform".
+**Off (Szino's decision).** With autoCsp off no inline script is left, `script-src 'self'` is just as strict, and the
+policy is the same for every build. There is no CloudFront deployment that must change the policy and the files in a
+careful order. The condition: a test fails if the built `index.html` has an inline `<script>`, so a later one fails in
+CI, not in production.
+
+**The trap:** autoCsp was asked for in the plan, as the way to a strict `script-src`. The measurement showed that here,
+where the headers are ours, it is not needed, and that it would make every build need a new policy.
 
 </details>
 
-2. Why is the Content Security Policy sent as a header and not left in autoCsp's `<meta>` tag?
+2. Why is the Content Security Policy sent as a header and not as a `<meta>` tag in `index.html`?
 
 <details>
 <summary>Answer</summary>
 
 A `<meta>` policy cannot carry `frame-ancestors`, and HSTS and the other headers exist only as headers. With both, the
-browser would apply both policies; the generator removes the `<meta>` so there is one.
+browser would apply both policies; so there is only the header.
 
 </details>
 
@@ -761,7 +764,7 @@ browser would apply both policies; the generator removes the `<meta>` so there i
 <details>
 <summary>Answer</summary>
 
-No. `script-src` decides about scripts, and it allows only this origin and one hash. Inline CSS can change the look
+No. `script-src` decides about scripts, and it allows only files from this origin. Inline CSS can change the look
 and, with attribute selectors, leak some page text; that is the risk accepted, measured against the alternatives
 (no nonce on a static site, hashes that change at run time).
 

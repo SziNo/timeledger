@@ -35,6 +35,7 @@ only warns and installs anyway. The same holds for `tools/openapi`.
 | `npm test`             | unit tests (Vitest)                                               |
 | `npm run e2e`          | browser tests (Playwright) against a running stack; see below     |
 | `npm run test:scripts` | the tests of `scripts/security-headers.mjs`                       |
+| `npm run test:build`   | after `ng build`: the built `index.html` has no inline `<script>` |
 | `npm run api:types`    | regenerate `src/app/api/schema.d.ts` from `apps/api/openapi.json` |
 | `npm run api:check`    | the drift check: fails if the committed types are out of date     |
 | `npx ng build`         | the production build in `dist/timeledger/browser`                 |
@@ -51,8 +52,8 @@ pinned), and removes the stack again. So every run starts from the same data, an
 
 ## Security headers
 
-`security-headers.json` is the one place for them. `scripts/security-headers.mjs` fills in the hashes of the build's
-inline scripts and the identity provider (from `config.json`), and writes the nginx lines of the local edge
+`security-headers.json` is the one place for them. `scripts/security-headers.mjs` fills in the identity provider
+(from `config.json`), and writes the nginx lines of the local edge
 (`Dockerfile`, `edge/nginx.conf`); on AWS, the CloudFront response headers policy is made from the same output.
 Why each header is what it is: `docs/project-notes.md`, A8.
 
@@ -77,8 +78,8 @@ The same build runs in every environment. At start it reads `/config.json`:
 - The access token is renewed with the refresh token, which the identity provider rotates (a used one is refused).
   Signing out revokes it.
 - The token goes only to this origin's `/api/` (`src/app/auth/api-token.interceptor.ts`), never to another URL.
-- The production build has a Content-Security-Policy with the hashes of its inline scripts (`autoCsp`); A8 measures
-  what else the app needs.
+- The build has no inline script, so the policy says `script-src 'self'` and is the same for every build;
+  `npm run test:build` fails on an inline `<script>` in the built `index.html`.
 
 ## API types
 

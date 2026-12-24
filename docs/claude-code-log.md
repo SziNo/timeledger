@@ -276,4 +276,8 @@ wrong.
     test now picks Cili Thornaby's week by name;
   - a locator matched both a form and its field.
 - **Found:** the "approved" message of the approvals page vanished at once (two routes). Fixed with one route.
-- **Asked, not decided:** whether to keep autoCsp, whose hash changes with every build.
+- **Went wrong, then measured:** after turning autoCsp off, two runs failed: data did not load in time. I did not
+  call it flaky. The edge and API logs showed the first requests of a fresh stack taking about 5 s under the parallel
+  sign-ins, and a run after a warm-up passed. The expectations now wait 10 s; the reason is in the notes.
+- **Asked, then decided by Szino:** autoCsp's hash changed with every build. Szino turned it off; a test now fails on
+  any inline script in the built `index.html`, seen failing with one added on purpose.

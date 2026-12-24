@@ -2126,8 +2126,10 @@ managers and members use; A7b holds the admin pages and the audit log. Each is o
   path routing will. In `compose.yaml` as `web` on `127.0.0.1:8000`, UID 10001, read-only root filesystem.
 - **Roboto from this origin** (`@fontsource/roboto` 5.3.1, latin 300/400/500) instead of Google Fonts; the unused
   Material Symbols link is gone.
-- **The production build writes no inline style and only one inline script** (`inlineCritical: false`,
-  `fonts: false`).
+- **The production build writes no inline script and no inline style:**
+  - `autoCsp` is off (Szino's decision, below);
+  - `inlineCritical: false`, `fonts: false`;
+  - a test checks the built `index.html` (`npm run test:build`, in CI after the build).
 - **The demo realm** also allows the edge's origin (`http://localhost:8000`).
 - **Browser tests:**
   - they run against the edge;
@@ -2146,8 +2148,8 @@ managers and members use; A7b holds the admin pages and the audit log. Each is o
 ### The headers, as the local edge sends them
 
 ```text
-Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-<the loader of this build>'; style-src 'self'
-  'unsafe-inline'; style-src-attr 'none'; font-src 'self'; img-src 'self'; connect-src 'self' http://localhost:8180;
+Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+  style-src-attr 'none'; font-src 'self'; img-src 'self'; connect-src 'self' http://localhost:8180;
   object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 Strict-Transport-Security: max-age=63072000; includeSubDomains
 X-Content-Type-Options: nosniff
@@ -2159,13 +2161,19 @@ Permissions-Policy: accelerometer=(), camera=(), display-capture=(), geolocation
 ### Why: the decisions
 
 - **The headers come from the edge, not from a `<meta>` tag.** A policy in `<meta>` cannot carry `frame-ancestors`
-  (the browser ignores it there), and HSTS and the other headers exist only as headers. The generator removes autoCsp's
-  `<meta>` from `index.html`, so there is one policy, not two that the browser would combine.
+  (the browser ignores it there), and HSTS and the other headers exist only as headers. With autoCsp off, the build
+  has no `<meta>` policy either, so there is one policy, not two that the browser would combine.
 - **One file, two outputs.** Rejected: the headers written by hand into `nginx.conf` now and into Terraform later; two
   copies drift apart, and the local measurement would no longer prove anything about production.
-- **`script-src 'self'` and the hash of autoCsp's loader.** The generator hashes every inline `<script>` of the built
-  `index.html` (the same SHA-256 autoCsp writes; checked: equal) and stops if it finds none. There is one inline
-  script: the loader. Beasties' critical CSS wrote a second, so `inlineCritical` is off.
+- **`script-src 'self'`, and autoCsp off (Szino's decision after the first version of this pull request).**
+  - The first version kept autoCsp, as asked, and hashed its inline loader. It worked (the hash was the same as
+    autoCsp's), but the loader names `main-<hash>.js`, so its hash, and with it the policy, changed with every build.
+    On CloudFront the policy would then have to change with every deployment, in a careful order.
+  - With autoCsp off, `index.html` loads the app with `<script src="main-….js" type="module">` and has no inline
+    script: `script-src 'self'` is as strict, and the policy is the same for every build.
+  - **The guard:** a test fails if the built `index.html` has an inline `<script>` (`scripts/built-index.check.mjs`,
+    `npm run test:build`, in CI after the build). The generator refuses one too. So a later inline script fails in
+    CI, not in production. Beasties' critical CSS wrote one, so `inlineCritical` is off.
 - **`style-src 'self' 'unsafe-inline'`: measured, not assumed.** With `style-src 'self'`, every browser test ran with
   a stricter policy:
   - 166 violations, all `style-src-elem`, all inline `<style>` elements, on every page;
@@ -2224,9 +2232,19 @@ Permissions-Policy: accelerometer=(), camera=(), display-capture=(), geolocation
 
 ### Deviations from the plan
 
-- **The autoCsp hash changes with every build** (the loader names `main-<hash>.js`). On CloudFront the policy must
-  then change with each frontend deployment (see "Before the platform"). The alternative is a question for Szino
-  (`project-questions.md`, A8): turn autoCsp off; with no inline script left, `script-src 'self'` alone is enough.
+- **autoCsp is off**, though A8 asked for its hashes: measuring showed the policy would change with every build (see
+  above; Szino's decision, `project-questions.md`, A8).
+- **The browser tests wait 10 s, not 5 s, for an expectation** (`playwright.config.ts`). The stack is new for every
+  run, so the API answers its first requests cold, with half a CPU, while every worker signs in at once. Two runs
+  failed on this: the edge logged `499` (the browser gave up), and the API's own log showed the first 18 requests
+  taking 4.1 to 5.4 s, all ending at the same moment. Measured apart:
+  - cold, one request: 0.45 s; cold, six at once: 1.5 s;
+  - after one warm-up sign-in, all 8 tests passed.
+
+  It is the cold start under the parallel load, not the change. Rejected:
+  - a warm-up step in `scripts/e2e.sh`: it would hide the cold path and repeat the sign-in in shell;
+  - fewer workers: it would also hide it.
+
 - The Material Symbols font was linked but never used: removed rather than self-hosted.
 - `compose-check.sh` now starts only the API's stack; the edge is checked by the browser tests.
 
@@ -2234,9 +2252,6 @@ Permissions-Policy: accelerometer=(), camera=(), display-capture=(), geolocation
 
 - **The response headers policy** is made from `headers.json` of the build being deployed, with "override origin" on,
   attached to both behaviours (S3 and `/api/*`).
-- **The script hash changes per build** (while autoCsp is on): the policy and `index.html` must change together. A new
-  `index.html` under the old policy does not start. Order: publish the policy with both hashes (old and new), then the
-  files, then remove the old hash.
 - **Cognito has two origins:** the issuer (`https://cognito-idp.<region>.amazonaws.com`) and the hosted UI domain,
   where the token endpoint is. `connect-src` needs both; today the generator adds only the issuer's. Add the second
   from `config.json` or from the provider's discovery document.
@@ -2257,25 +2272,21 @@ Permissions-Policy: accelerometer=(), camera=(), display-capture=(), geolocation
   | `img-src 'none'`                      | `img-src`                                             |
   | (not a policy) two approvals routes   | none: the approval test fails on the vanished message |
 
+- Seen failing: an inline `<script>` added to `src/index.html` made `npm run test:build` fail (and the generator
+  refused the build).
+
 - The exit codes of every check are in the pull request.
 
 ### The code, with its comments
 
-`scripts/security-headers.mjs`, the heart of it:
+`scripts/security-headers.mjs`: the build may have no inline script, so one policy fits every build.
 
 ```js
-/** The SHA-256 source expressions of the inline scripts (a script with src= is not inline). */
-export function inlineScriptHashes(html) {
-  const hashes = [];
-  for (const [, attributes = "", body] of html.matchAll(INLINE_SCRIPT)) {
-    if (/\ssrc\s*=/i.test(attributes)) {
-      continue;
-    }
-    hashes.push(
-      `'sha256-${createHash("sha256").update(body, "utf8").digest("base64")}'`,
-    );
-  }
-  return hashes;
+/** The inline scripts of a page (a script with src= is not inline). */
+export function inlineScripts(html) {
+  return [...html.matchAll(INLINE_SCRIPT)]
+    .filter(([, attributes = ""]) => !/\ssrc\s*=/i.test(attributes))
+    .map(([, , body]) => body);
 }
 ```
 

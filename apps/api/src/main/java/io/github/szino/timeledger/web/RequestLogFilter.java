@@ -25,6 +25,9 @@ public class RequestLogFilter extends OncePerRequestFilter {
   public static final String REQUEST_ID_ATTRIBUTE = RequestLogFilter.class.getName() + ".requestId";
   public static final String UNMATCHED = "UNMATCHED";
 
+  /** Set by the security filters to the token's tenant id, once the token is verified. */
+  public static final String TENANT_ATTRIBUTE = RequestLogFilter.class.getName() + ".tenant";
+
   private static final Logger LOG = LoggerFactory.getLogger("timeledger.request");
   private static final Pattern VALID_REQUEST_ID = Pattern.compile("[A-Za-z0-9-]{1,64}");
 
@@ -54,8 +57,10 @@ public class RequestLogFilter extends OncePerRequestFilter {
           .addKeyValue("status", status)
           .addKeyValue("durationMs", (System.nanoTime() - start) / 1_000_000)
           .addKeyValue("ip", request.getRemoteAddr())
-          // The tenant's id, never its name. Filled from the token in phase A3.
-          .addKeyValue("tenant", "")
+          // The tenant's id, never its name; empty without a verified token.
+          .addKeyValue(
+              "tenant",
+              request.getAttribute(TENANT_ATTRIBUTE) instanceof String tenant ? tenant : "")
           .addKeyValue("requestId", requestId)
           .log();
       MDC.remove("requestId");

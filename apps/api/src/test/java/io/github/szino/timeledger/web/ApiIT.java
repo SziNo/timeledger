@@ -70,10 +70,12 @@ class ApiIT {
         .isEqualTo(get.headers().firstValue("Content-Length"));
   }
 
+  // Unknown paths outside /api: under /api, a request without a token gets 401 before anything
+  // else, so nobody can find out which routes exist (see AuthIT for the 404 of a member).
   @Test
   void anUnknownPathIsA404Problem() {
     HttpResponse<String> response =
-        http().api("GET", "/api/nothing-here", "X-Request-Id", "req-404-test");
+        http().api("GET", "/nothing-here", "X-Request-Id", "req-404-test");
     assertProblem(response, 404);
     assertThat(JSON.readTree(response.body()).get("requestId").asString())
         .isEqualTo("req-404-test");
@@ -86,7 +88,7 @@ class ApiIT {
 
   @Test
   void anErrorIsAProblemEvenWhenTheClientAsksForHtml() {
-    assertProblem(http().api("GET", "/api/nothing-here", "Accept", "text/html"), 404);
+    assertProblem(http().api("GET", "/nothing-here", "Accept", "text/html"), 404);
   }
 
   @Test
@@ -148,7 +150,7 @@ class ApiIT {
 
   @Test
   void logsAnUnknownPathAsUnmatched(CapturedOutput output) {
-    http().api("GET", "/api/nothing/99", "X-Request-Id", "req-unmatched");
+    http().api("GET", "/nothing/99", "X-Request-Id", "req-unmatched");
     JsonNode line = requestLogLine(output, "req-unmatched");
     assertThat(line.get("path").asString()).isEqualTo("UNMATCHED");
     assertThat(line.get("status").asInt()).isEqualTo(404);

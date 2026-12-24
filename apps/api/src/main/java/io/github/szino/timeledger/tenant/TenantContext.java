@@ -28,9 +28,19 @@ public final class TenantContext {
     return TENANT.isBound() ? Optional.of(TENANT.get()) : Optional.empty();
   }
 
+  /** Work that may throw a checked exception, for example the rest of a servlet filter chain. */
+  @FunctionalInterface
+  public interface Work<X extends Exception> {
+    void run() throws X;
+  }
+
   /** Runs {@code work} for {@code tenantId}. */
-  public static void runAs(UUID tenantId, Runnable work) {
-    ScopedValue.where(TENANT, checked(tenantId)).run(work);
+  public static <X extends Exception> void runAs(UUID tenantId, Work<X> work) throws X {
+    ScopedValue.where(TENANT, checked(tenantId))
+        .call(() -> {
+          work.run();
+          return null;
+        });
   }
 
   /** Runs {@code work} for {@code tenantId} and returns its result. */

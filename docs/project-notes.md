@@ -295,3 +295,156 @@ The part of `.gitignore` that protects the public repository:
 *.tfstate.*
 kubeconfig
 ```
+
+## A1a: the backend skeleton
+
+### What was built
+
+- `apps/api/`: a Spring Boot 4.2.1 application on Java 25, built with the Maven wrapper (Maven 3.9.16). Package
+  `io.github.szino.timeledger`.
+- `.sdkmanrc` in the repository root (`java=25.0.5.1+2-tem`): the same JDK on the developer's machine (`sdk env`) and
+  in CI (`setup-java` reads the file).
+- One image, several commands: the first argument decides; `api` is the default, anything unknown prints the usage and
+  exits with `64`.
+- Settings only from `TIMELEDGER_*` environment variables, checked at start, with an error that names the variables.
+- The database connection of the app's role. The process starts while the database is down.
+- The management port 8081 with `/healthz`, `/readyz` and `/metrics`; nothing of it on 8080.
+- JSON logs with our own field names, and one request log line per request.
+- The client's address from `X-Forwarded-For`, believed only from trusted proxies.
+- Every error as `application/problem+json`, with the request's id.
+- `GET /api/version`, the only real route so far.
+- Graceful shutdown within 25 seconds.
+- CI (`.github/workflows/ci.yml`) with the jobs `backend` and `lint`, and Dependabot for `maven` and
+  `github-actions`. The `docker` ecosystem comes in A1b with the Dockerfile.
+
+### Why: the decisions
+
+- **Java 25 support of the build tools.** Error Prone and google-java-format were taken only if they really support Java 25. Proof, not a release note: `Jdk25SyntaxTest` uses syntax that is final only since Java 25 (`import module`,
+  JEP 511; a statement before `super()`, JEP 513) and unnamed variables (`_`). javac with `-Werror`, Error Prone 2.54.0
+  and google-java-format 2.0.0 all read it in every build. Error Prone needs the `--add-exports` and `--add-opens`
+  lines in `apps/api/.mvn/jvm.config`, because it runs inside javac. On the first build Error Prone found a real
+  issue (an array inside a record, which compares by reference), so it is not only switched on, it works.
+- **Plugin versions.** The Spring Boot parent pins the versions of the plugins it manages; versions are written out for
+  the rest (Error Prone, Spotless, google-java-format, `maven-site-plugin`). The enforcer's `requirePluginVersions` rule
+  proves that no plugin is left without a fixed version: it failed once, on `maven-site-plugin`, which the parent does
+  not manage. Besides: `requireJavaVersion`, `requireMavenVersion`, `requireReleaseDeps`, `banDynamicVersions`,
+  `dependencyConvergence`.
+- **The Maven wrapper is script-only** (`distributionType=only-script`): there is no `maven-wrapper.jar` in the
+  repository at all. `mvnw` downloads Maven and checks it against `distributionSha256Sum` before use. **Deviation
+  from the plan:** `wrapperSha256Sum` is the checksum of the wrapper jar; without a jar there is nothing for it to
+  check, so it is not set. Rejected: a wrapper with a jar (a binary in a public repository is harder to review).
+- **Environment variable names.** Spring turns `timeledger.trusted-proxies` into `TIMELEDGER_TRUSTEDPROXIES` (it drops
+  the dash), not `TIMELEDGER_TRUSTED_PROXIES`. To keep the planned name, the setting is a nested record
+  (`timeledger.trusted.proxies`). `EnvironmentVariablesTest` binds every documented name through a real system
+  environment property source, so a wrong name fails a test.
+- **Start without the database.** The pool does not connect at start (`initializationFailTimeout = -1`), and Hibernate
+  does not read the database's metadata (`allow_jdbc_metadata_access: false`, the dialect and version given). A short
+  connection timeout (3 s) keeps `/readyz` quick when the database is gone. This is also what the AOT training run of
+  A1b needs.
+- **`sslmode` defaults to `verify-full`**: secure unless a developer turns it off for a local database.
+- **The log format is our own formatter**, plugged into Spring Boot's structured logging. Rejected: the built-in
+  `logstash` format (it names the field `logger_name`), ECS (`log.logger`), and `logstash-logback-encoder` (one more
+  dependency and an XML configuration).
+- **The request log filter** runs before everything else except the client address filter, so it also logs requests
+  that later filters (Spring Security in A3) refuse. It reads the route template **after** `chain.doFilter`, in the
+  `finally` block: the DispatcherServlet sets it only when it picks the handler. The logger's name is
+  `timeledger.request`, not the class name, so moving the class does not break a dashboard.
+- **No static resources** (`spring.web.resources.add-mappings: false`): otherwise every unknown path would match the
+  `/**` resource handler, and the log and metrics would show `/**` instead of a 404.
+- **The client address.** If the direct peer is not a trusted proxy, `X-Forwarded-For` is ignored completely. If it is,
+  the list is read from the right, and the first address that is not a trusted proxy is the client. Addresses are
+  parsed with `InetAddress.ofLiteral`, which never asks DNS. Rejected: Tomcat's `RemoteIpValve` (regular expressions
+  instead of CIDR ranges) and Spring's `ForwardedHeaderFilter` (believes every header).
+- **Errors.** `ResponseEntityExceptionHandler` covers Spring's standard errors; one more handler turns anything else into
+  a plain 500, with the details only in the log. A custom `/error` controller answers the errors that never reach a
+  controller, for any `Accept` header.
+- **`HEAD`**: Spring MVC answers `HEAD` on every `GET` route, same headers, no body. Kept and tested.
+- **Metrics of unmatched requests**: the request log writes `UNMATCHED`; Micrometer's `uri` label is `NOT_FOUND` (for a 404) or `UNKNOWN`. Both names are Micrometer's or ours and documented in `apps/api/README.md`.
+
+### How it works
+
+The route template, read after the request was handled:
+
+```java
+} finally {
+  // Read only now: the DispatcherServlet sets the pattern when it picks the handler.
+  Object pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+  LOG.atInfo()
+      .setMessage("request")
+      .addKeyValue("method", request.getMethod())
+      .addKeyValue("path", pattern instanceof String template ? template : UNMATCHED)
+      ...
+```
+
+The client address:
+
+```java
+if (peerAddress.isEmpty() || !trustedProxies.contains(peerAddress.get())) {
+  // The direct peer is not our proxy: its X-Forwarded-For is not worth anything.
+  return peer;
+}
+...
+for (String hop : hops.reversed()) { // from the right
+  ...
+  client = address.get().getHostAddress();
+  if (!trustedProxies.contains(address.get())) {
+    return client;
+  }
+}
+```
+
+Liveness and readiness on the management port (`application.yaml`):
+
+```yaml
+liveness:
+  # The process is alive. Never the database: an outage would restart every pod at once.
+  include: livenessState
+  additional-path: "management:/healthz"
+readiness:
+  include: readinessState, db
+  additional-path: "management:/readyz"
+```
+
+### Results
+
+- `./mvnw verify`: exit 0. **20 unit tests and 15 integration tests**, all passing. The integration tests run against
+  PostgreSQL 18.7 (Testcontainers, pinned by digest) over real HTTP.
+- Two tests were checked by breaking the code on purpose: with `server.shutdown: immediate` the graceful shutdown test
+  fails (the request in flight gets no answer); with the route template read from a wrong attribute the request log
+  test fails. Both changes were undone.
+- The jar started locally against PostgreSQL 18.7: `Started TimeledgerApplication in 2.189 seconds (process running
+for 3.681)` on a laptop under WSL 2. The image's start time is measured in A1b.
+- After SIGTERM the process exits with code 143 (128 + 15, the normal code for a JVM stopped by SIGTERM).
+- CI: see the pull request.
+
+### The code, with its comments
+
+`TimeledgerProperties` (excerpt): every setting, checked at start.
+
+```java
+/**
+ * Every setting of the application. Each one comes from an environment variable: {@code
+ * timeledger.db.host} is {@code TIMELEDGER_DB_HOST}. The values are checked at start; a missing one
+ * stops the start with the name of the variable (see {@link MissingSettingsFailureAnalyzer}).
+ */
+@Validated
+@ConfigurationProperties("timeledger")
+public record TimeledgerProperties(
+    // @DefaultValue: with no TIMELEDGER_DB_* variable at all, an empty Db is still made, so the
+    // check below names each missing variable instead of only "db must not be null".
+    @Valid @NotNull @DefaultValue Db db,
+    @Valid @NotNull @DefaultValue Trusted trusted) {
+```
+
+`DataSourceConfig`: the pool that does not need the database to start.
+
+```java
+/**
+ * The pool does not connect at start ({@code initializationFailTimeout = -1}): the process
+ * starts even while the database is down. {@code /healthz} then answers 200 and {@code /readyz}
+ * 503, so an outage of the database never stops or restarts the pods.
+ */
+config.setInitializationFailTimeout(-1);
+// A short wait, so /readyz answers quickly when the database is gone.
+config.setConnectionTimeout(3_000);
+```

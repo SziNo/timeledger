@@ -27,3 +27,19 @@ wrong.
   the README skeleton and these docs.
 - **Went wrong:** the brief did not pass `prettier --check` (one table row had extra padding), on top of the known PKCE
   line. Found before the first commit of the docs; fixed in its own commit, with Szino's OK.
+
+## A1a: the backend skeleton
+
+- **Done alone:** the code, the tests and the CI. Error Prone and google-java-format were proven on Java 25 with a test
+  that uses Java 25 syntax, because no release note said so clearly.
+- **Unsure:** whether Error Prone supports JDK 25 (web searches gave no clear answer, so the build itself is the proof);
+  whether `setup-java` accepts the four-part Temurin version from `.sdkmanrc` (CI shows it).
+- **Went wrong, and found by the checks:**
+  - the planned name `TIMELEDGER_TRUSTED_PROXIES` would not have worked with a `trusted-proxies` property (Spring makes
+    it `TIMELEDGER_TRUSTEDPROXIES`); found while writing the test, fixed with a nested record;
+  - the first version of the binding test named its property source so that Spring ignored it; the test failed, as it
+    should;
+  - the enforcer failed on `maven-site-plugin`, which the Spring Boot parent does not pin;
+  - my first "break the code" check of the request log did not compile (`-Werror`), so it proved nothing; it was
+    repeated with a change that compiles, and then the test failed as expected.
+- **Deviation from the plan:** no `wrapperSha256Sum`, because the wrapper is script-only and has no jar to check.

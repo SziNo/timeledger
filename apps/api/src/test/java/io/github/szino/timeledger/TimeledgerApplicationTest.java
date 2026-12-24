@@ -19,8 +19,10 @@ class TimeledgerApplicationTest {
     assertThat(exitCode).isEqualTo(64);
     assertThat(bytes.toString(StandardCharsets.UTF_8))
         .contains("Unknown command: launch-rockets")
-        .contains("api        run the web application")
-        .contains("migrate    apply the database migrations")
-        .contains("seed-demo  write the demo tenants");
+        .containsPattern("api +run the web application")
+        .containsPattern("migrate +apply the database migrations")
+        .containsPattern("create-tenant +make a tenant")
+        .containsPattern("add-member +add a person to a tenant")
+        .containsPattern("seed-demo +write the demo tenants");
   }
 }

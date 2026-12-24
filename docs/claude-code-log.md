@@ -101,3 +101,33 @@ wrong.
   so the second and third companies' people depended on the anchor week. Found while planning the Keycloak realm (A3),
   which needs the same people for every anchor. Fixed in this pull request, with a test seen failing on the old code;
   the pinned checksum changed on purpose.
+
+## A3: sign-in, Keycloak, memberships and roles
+
+- **Done alone:** the security configuration, the membership filter, `/api/me`, the two commands, the realm generator,
+  the compose stack and its check script, the tests, and 21 mutation checks.
+- **Went wrong, and found by checks:**
+  - Spring answered **500** when the keys could not be read (it rethrows that error). Found by the outage test, which
+    is exactly the case Szino asked for; the decoder now turns it into 401;
+  - the first key test did outage, recovery and rotation in one class and hit Nimbus's limit on extra key reads.
+    Split into two classes;
+  - `RestTemplate` is deprecated in Spring 7.1 and `-Werror` stopped it; the key source is now Nimbus's own, with
+    timeouts;
+  - the generated realm used `Map.of`, whose order changes between runs; now ordered maps, checked over three runs;
+  - the JDK's cookie store does not send cookies back to `localhost`, so the test sign-in failed at Keycloak's form;
+    the cookies are now passed by hand;
+  - an imported Keycloak user has no default roles, so the account-console test got 401; the realm now gives them;
+  - the image build failed: its AOT training start now checks the auth settings and needs training values;
+  - the usage test expected the old column width.
+- **A weak test, found by a mutation:** the first account-API test sent the tenant and the e-mail change together and
+  only checked for 400. Letting users edit `tenant_id` still gave 400 (for the e-mail). Now each field is changed
+  alone and the error must name it. One mutation run also proved nothing at first: the mutated line was too long, the
+  format check stopped the build, and the realm file was never regenerated. Redone with formatting; both mutations
+  then failed the test (204 instead of 400).
+- **RS256 only was not shown by a mutation at first.** I wrote that it could not be shown; Szino pointed out how: a
+  published EC key and an ES256 token. Added; allowing ES256 then failed the test (200 instead of 401). Also: my first
+  attempt at that edit did not apply (the line was formatted differently), and the following test and mutation runs
+  ran on unchanged code, so they proved nothing. Caught because the mutation "passed"; redone and checked with
+  `git status` before running.
+- **Unsure:** the Cognito Essentials price per active user was not read (the search gave only the free tier); it is on
+  the "Before the platform" list to check then.

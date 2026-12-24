@@ -55,7 +55,10 @@ FROM app AS aot
 ENV TIMELEDGER_DB_HOST=training.invalid \
     TIMELEDGER_DB_NAME=training \
     TIMELEDGER_DB_USER=training \
-    TIMELEDGER_DB_PASSWORD=training
+    TIMELEDGER_DB_PASSWORD=training \
+    TIMELEDGER_AUTH_ISSUER=https://training.invalid/realms/training \
+    TIMELEDGER_AUTH_JWKS_URI=https://training.invalid/certs \
+    TIMELEDGER_AUTH_CLIENT_ID=training
 RUN ["/opt/java/openjdk/bin/java", "-XX:AOTCacheOutput=/app/app.aot", "-Dspring.context.exit=onRefresh", "-jar", "/app/app.jar"]
 
 # --- The final image -----------------------------------------------------------------------------

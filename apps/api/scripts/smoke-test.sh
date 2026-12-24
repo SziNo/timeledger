@@ -114,6 +114,28 @@ set -e
 check "seed-demo writes the demo data and exits with 0 (got $seed_exit)" \
   grep -q '"Demo data written: 3 tenants' <<<"$seed_output"
 [[ "$seed_exit" = "0" ]] || echo "$seed_output" | tail -5
+set +e
+tenant_output=$(docker run --rm --network "$network" --read-only --tmpfs /tmp \
+  -v "$certs/ca.crt:/certs/ca.crt:ro" \
+  -e TIMELEDGER_DB_HOST="$db" -e TIMELEDGER_DB_NAME=postgres -e TIMELEDGER_DB_USER="$app_role" \
+  -e TIMELEDGER_DB_OWNER_USER="$owner_role" -e TIMELEDGER_DB_OWNER_PASSWORD="$owner_password" \
+  -e TIMELEDGER_DB_SSLMODE=verify-full -e TIMELEDGER_DB_SSLROOTCERT=/certs/ca.crt \
+  "$image" create-tenant --name="Smoke Ltd" --time-zone=Europe/Budapest 2>/dev/null)
+tenant_exit=$?
+tenant_id=$(jq -r 'select(.tenantId != null) | .tenantId' <<<"$tenant_output" 2>/dev/null | tail -n 1)
+member_output=$(docker run --rm --network "$network" --read-only --tmpfs /tmp \
+  -v "$certs/ca.crt:/certs/ca.crt:ro" \
+  -e TIMELEDGER_DB_HOST="$db" -e TIMELEDGER_DB_NAME=postgres \
+  -e TIMELEDGER_DB_USER="$app_role" -e TIMELEDGER_DB_PASSWORD="$app_password" \
+  -e TIMELEDGER_DB_SSLMODE=verify-full -e TIMELEDGER_DB_SSLROOTCERT=/certs/ca.crt \
+  "$image" add-member --tenant="$tenant_id" --email=admin@smoke.example.com --name="Smoke Admin" \
+  --role=admin 2>/dev/null)
+member_exit=$?
+set -e
+check "create-tenant, as the owner only, prints the new id (exit $tenant_exit)" \
+  grep -qE '^[0-9a-f-]{36}$' <<<"$tenant_id"
+check "add-member, as the app role only, adds the admin (exit $member_exit)" \
+  grep -q '"Member added: admin@smoke.example.com' <<<"$member_output"
 check "migrate logs only JSON" \
   test -z "$(printf '%s\n%s\n' "$first_migrate" "$second_migrate" |
     jq -R 'select(length > 0) | fromjson? // "NOT JSON" | strings')"
@@ -129,6 +151,8 @@ docker run -d --name "$app" --network "$network" \
   -e TIMELEDGER_DB_HOST="$db" -e TIMELEDGER_DB_NAME=postgres \
   -e TIMELEDGER_DB_USER="$app_role" -e TIMELEDGER_DB_PASSWORD="$app_password" \
   -e TIMELEDGER_DB_SSLMODE=verify-full -e TIMELEDGER_DB_SSLROOTCERT=/certs/ca.crt \
+  -e TIMELEDGER_AUTH_ISSUER=https://idp.example.com/realms/smoke \
+  -e TIMELEDGER_AUTH_JWKS_URI=http://127.0.0.1:9/certs -e TIMELEDGER_AUTH_CLIENT_ID=timeledger-web \
   -e JDK_JAVA_OPTIONS="$default_options -XX:AOTMode=on -Xlog:aot=info:stderr" \
   "$image" >/dev/null
 sleep 1
@@ -185,8 +209,11 @@ fi
 head_status=$(curl -s -o /dev/null -w '%{http_code}' -I "$api/api/version")
 check "HEAD /api/version answers 200" test "$head_status" = "200"
 
-problem_type=$(curl -s -o /dev/null -w '%{content_type}' "$api/api/nothing-here")
+problem_type=$(curl -s -o /dev/null -w '%{content_type}' "$api/nothing-here")
 check "an unknown path is a problem+json" test "$problem_type" = "application/problem+json"
+no_token=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$api/api/me")
+check "/api/me without a token is a 401 problem (got $no_token)" \
+  test "$no_token" = "401 application/problem+json"
 
 check "no /healthz on the API port" \
   test "$(curl -s -o /dev/null -w '%{http_code}' "$api/healthz")" = "404"
@@ -205,6 +232,8 @@ docker run -d --name "$app_wrong_ca" --network "$network" \
   -e TIMELEDGER_DB_HOST="$db" -e TIMELEDGER_DB_NAME=postgres \
   -e TIMELEDGER_DB_USER="$app_role" -e TIMELEDGER_DB_PASSWORD="$app_password" \
   -e TIMELEDGER_DB_SSLMODE=verify-full -e TIMELEDGER_DB_SSLROOTCERT=/certs/ca.crt \
+  -e TIMELEDGER_AUTH_ISSUER=https://idp.example.com/realms/smoke \
+  -e TIMELEDGER_AUTH_JWKS_URI=http://127.0.0.1:9/certs -e TIMELEDGER_AUTH_CLIENT_ID=timeledger-web \
   "$image" >/dev/null
 wrong_ca="http://$(docker port "$app_wrong_ca" 8081/tcp | head -n 1)"
 until curl -sf -o /dev/null "$wrong_ca/healthz"; do sleep 0.2; done

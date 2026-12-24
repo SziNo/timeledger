@@ -64,6 +64,68 @@ jobs:
       - name: Compose check
         run: scripts/compose-check.sh timeledger-api:ci
 
+  frontend:
+    name: frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Node version comes from .nvmrc: the same file as on the developer's machine.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: apps/frontend/.nvmrc
+      - name: Install
+        run: npm ci && npm ci --prefix tools/openapi
+      - name: Lint
+        run: npm run lint
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      # The frontend half of the OpenAPI drift check (the backend half is OpenApiDocumentIT): the
+      # committed types must be what apps/api/openapi.json gives.
+      - name: API types up to date
+        run: npm run api:check
+      - name: Production build
+        run: npx ng build
+      # autoCsp writes a Content-Security-Policy with the hashes of the inline scripts (A8 measures
+      # the rest in a browser).
+      - name: The build has its CSP
+        run: grep -q 'http-equiv="Content-Security-Policy"' dist/timeledger/browser/index.html
+
+  frontend-e2e:
+    name: frontend-e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: apps/frontend/.nvmrc
+      - name: Install
+        working-directory: apps/frontend
+        run: npm ci && npx playwright install --with-deps chromium
+      # Only Keycloak: the sign-in tests need no API.
+      - name: Start Keycloak
+        run: docker compose up --detach --wait keycloak
+      - name: Browser tests
+        working-directory: apps/frontend
+        run: npm run e2e
+      - name: Stop Keycloak
+        if: always()
+        run: docker compose down --volumes
+
   lint:
     name: lint
     runs-on: ubuntu-24.04

@@ -52,6 +52,46 @@ updates:
       docker-compose:
         patterns: ["*"]
 
+  # The frontend (A6a). Angular's packages move together, and a new Angular major (one a year) is
+  # a change of its own with `ng update`, not a version bump.
+  - package-ecosystem: npm
+    directory: /apps/frontend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "@angular/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@angular-devkit/*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      angular:
+        patterns:
+          [
+            "@angular/*",
+            "@angular-devkit/*",
+            "angular-eslint",
+            "angular-auth-oidc-client",
+          ]
+      npm:
+        patterns: ["*"]
+
+  # The generator of the frontend's API types: a package of its own (it needs TypeScript 5).
+  - package-ecosystem: npm
+    directory: /apps/frontend/tools/openapi
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # TypeScript 6 is not supported by openapi-typescript 7 yet.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+    groups:
+      openapi-types:
+        patterns: ["*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

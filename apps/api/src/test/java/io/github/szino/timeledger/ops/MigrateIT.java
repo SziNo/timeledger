@@ -3,6 +3,9 @@ package io.github.szino.timeledger.ops;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.szino.timeledger.support.MigratedDatabase;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
@@ -11,6 +14,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.stream.Stream;
 import org.flywaydb.core.api.output.MigrateResult;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.Container.ExecResult;
@@ -29,7 +33,7 @@ class MigrateIT {
         for (Future<MigrateResult> result : results) {
           executed += result.get().migrationsExecuted;
         }
-        assertThat(executed).isEqualTo(1);
+        assertThat(executed).isEqualTo(migrations());
       }
 
       // The command itself, with its settings check and JSON logs: exit code 0, nothing to do.
@@ -40,8 +44,15 @@ class MigrateIT {
               statement.executeQuery(
                   "select count(*) from timeledger.flyway_schema_history where success")) {
         rows.next();
-        assertThat(rows.getInt(1)).isEqualTo(1);
+        assertThat(rows.getInt(1)).isEqualTo(migrations());
       }
+    }
+  }
+
+  /** How many migrations there are: each must be applied exactly once. */
+  private static int migrations() throws IOException {
+    try (Stream<Path> files = Files.list(Path.of("src/main/resources/db/migration"))) {
+      return (int) files.filter(file -> file.getFileName().toString().startsWith("V")).count();
     }
   }
 

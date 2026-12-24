@@ -17,12 +17,13 @@ import { routes } from './app.routes';
 import { apiTokenInterceptor } from './auth/api-token.interceptor';
 import { authConfigLoader } from './auth/auth.config';
 import { MemoryStorage } from './auth/memory-storage';
+import { rateLimitInterceptor } from './http/rate-limit';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes, withComponentInputBinding()),
-    provideHttpClient(withInterceptors([apiTokenInterceptor])),
+    provideHttpClient(withInterceptors([apiTokenInterceptor, rateLimitInterceptor])),
     provideAuth({ loader: { provide: StsConfigLoader, useFactory: authConfigLoader } }),
     { provide: AbstractSecurityStorage, useClass: MemoryStorage },
     // The identity provider's answer (the code in the URL) is handled before the first navigation:

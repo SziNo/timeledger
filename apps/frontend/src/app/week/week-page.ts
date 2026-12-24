@@ -1,13 +1,4 @@
-import {
-  Component,
-  InjectionToken,
-  computed,
-  effect,
-  inject,
-  input,
-  signal,
-  untracked,
-} from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -15,6 +6,8 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { Router, RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
+import { NOW } from '../clock';
+import { isStale, problemText } from '../http/problem';
 import { TenantService } from '../tenant.service';
 import {
   addDays,
@@ -26,12 +19,7 @@ import {
   weekStartOf,
 } from './calendar';
 import { formatMinutes, parseDuration } from './duration';
-import { Entry, Week, WeekApi, isStale, problemText } from './week-api';
-
-/** The clock of the week view: a test gives its own instant. */
-export const NOW = new InjectionToken<() => Date>('now', {
-  factory: () => () => new Date(),
-});
+import { Entry, Week, WeekApi } from './week-api';
 
 /** One day of the week, as the table shows it. */
 interface DayRow {

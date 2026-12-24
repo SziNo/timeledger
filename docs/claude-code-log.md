@@ -232,3 +232,25 @@ wrong.
 - **Unsure:** `en-GB` as the one interface locale is my choice; a tenant setting for it would be a later decision.
 - **Checked:** the Maven copy is used without the network, on a fresh builder with the network off; without it, the
   step failed.
+
+## A7a, first commit: the Node version
+
+- **Went wrong:** in A6b two checks exited with `3` because my shell ran Node 20 (no nvm in a non-interactive shell);
+  I first blamed a PATH change of mine. Szino found the real reason. Now npm refuses a wrong Node, and `CLAUDE.md`
+  says to load nvm first.
+
+## A7a: approvals, reports, a kind 429
+
+- **Decided alone** (Szino's autonomous mode): the A7 split, the hand-drawn SVG chart, no automatic retry after a
+  429, the limits of the wait (30 s default, 10 min at most).
+- **Went wrong, and found:**
+  - `Date.parse('-5')` read a year, so a broken `Retry-After` meant "wait 0 seconds"; found by my own unit test;
+  - a test with all timers faked hung for 5 seconds (Angular's scheduler uses them too); now only `setInterval` is
+    faked and the clock comes from `NOW`;
+  - the reports page first waited for the tenant settings with a `setInterval`; replaced by an effect before
+    committing.
+- **Caught by the drift check:** I ran `prettier --write src` inside `apps/frontend`, where the root `.prettierignore`
+  does not apply, and it reformatted the generated `schema.d.ts`. The drift check failed (exit `1`), the file was
+  restored, and `apps/frontend/.prettierignore` now names it too (`apps/` stays self-contained).
+- **Not tested end to end:** a decision in the browser (it would use up the demo data) and a real 429 (the local
+  stack has no gateway). Both are unit tests.

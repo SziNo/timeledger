@@ -205,7 +205,8 @@ at a time. These are the results. Each one names the rejected alternatives.
 | A5b   | the reports (per project, person, week; by state) and the CSV export                                            |
 | A6a   | the frontend frame, the OIDC login, the menu, **OpenAPI type generation and the drift check**, npm Dependabot   |
 | A6b   | the week view; the Maven Wrapper's download cached in CI                                                        |
-| A7    | approvals, reports with a chart, the admin pages, the audit log, a kind 429                                     |
+| A7a   | approvals, reports with a chart and the CSV download, a kind 429; npm refuses a wrong Node                      |
+| A7b   | the admin pages (members, projects, settings), the audit log                                                    |
 | A8    | the full `docker compose`, the rest of CI, the CSP measured in a browser                                        |
 | A9    | wrap-up and the "Before the platform" list                                                                      |
 
@@ -1956,3 +1957,95 @@ RUN --mount=type=cache,target=/root/.m2 \
  && cp -a --update=none /mvnw-dists/. /root/.m2/wrapper/dists/ \
  && ./mvnw --batch-mode --quiet dependency:go-offline
 ```
+
+## A7a, first commit: the Node version is enforced
+
+A non-interactive shell (Claude Code's) has no nvm loaded and found the system's `/usr/bin/node` 20 before Node 24. In
+A6b, `ng test` and `ng lint` then failed with exit code `3` (the Angular CLI refuses Node 20). Nothing had told npm that
+Node 20 is wrong: with `"engines": {"node": ">=24"}`, `npm ci` on Node 20 only warned (314 `EBADENGINE` warnings,
+exit code `0`).
+
+- `engines` is `^24.15.0` (Angular 22's minimum on the 24 line) in `apps/frontend` and `apps/frontend/tools/openapi`.
+- `engine-strict=true` in both `.npmrc` files: `npm ci` on Node 20 now stops at once (`EBADENGINE`, exit code `1`).
+  Seen both ways: Node 20 exit `1`, Node 24 exit `0`.
+- The version stays in one file, `apps/frontend/.nvmrc` (`24.22.1`), which CI's `setup-node` reads too. Rejected: a
+  second `.nvmrc` in the repository root (two places to keep in step; nothing in the root runs Node).
+- `CLAUDE.md` says to load nvm before every frontend command (`source "$HOME/.nvm/nvm.sh" && nvm use`).
+
+## A7a: approvals, reports and a kind 429
+
+### What was built
+
+- `/approvals` and `/approvals/:id`: the weeks waiting for the approver; one week by day with its total, submit and
+  decision times in the tenant's time zone; approve (optional comment) or reject (a comment is needed), with the version
+  that was read.
+- `/reports`: the period (default: this month so far, in the tenant's time zone), per project, person or week, a state
+  filter; a stacked bar chart by state; a table with the totals per state; the CSV download.
+- A kind 429: `parseRetryAfter`, `RateLimit` (a countdown signal), `rateLimitInterceptor`, a banner in the frame.
+- `clock.ts` (`NOW`) and `http/problem.ts` (`problemText`, `isStale`) shared by the pages.
+- Unit tests 31 → 55; browser tests 3 → 5 (the approvals and reports pages against the local stack).
+
+### Why: the decisions
+
+The A7 split is my decision (Szino: decide alone unless it is hard to undo or costly): A7a holds the pages that
+managers and members use; A7b holds the admin pages and the audit log. Each is one reviewable pull request.
+
+- **The chart is SVG drawn by the page.** It has stacked horizontal bars, the longest row at full width, and a legend
+  with the state names, so colour is never the only sign. The table next to it holds the numbers. Rejected:
+  - Chart.js (about 200 kB; draws on a canvas, which a screen reader cannot read);
+  - ngx-charts (D3, its own inline styles; A8 has to make the CSP work with Material's styles already).
+- **The CSV comes through `HttpClient` as a blob**, then a temporary `<a download>`. A plain link would carry no token
+  (the token is only in memory, by design). The file name comes from `Content-Disposition`, and only a plain name is
+  taken (`[\w.-]+`), never a path.
+- **The 429 counts down; nothing is retried by itself.** The limit is per tenant at the gateway, so an automatic retry
+  from every open tab would keep the tenant over it. The wait comes from `Retry-After`:
+  - seconds or an HTTP date;
+  - 30 seconds when the header is missing or unreadable;
+  - at most 10 minutes;
+  - a shorter wait never replaces a longer one.
+
+  An HTTP date must have letters: `Date.parse('-5')` reads a year. A unit test found this.
+
+- **The report period is checked in the page first** (end after start, at most 366 days, at least one state), so a
+  wrong period gets a clear sentence before any request. The API checks the same again.
+- **All states checked sends no `status` parameter**: that is the API's default, and the URL stays short.
+- **Approvals follow the API:** the decision buttons show only with `canDecide` on a submitted week. A `409` (stale, or
+  decided by someone else) reloads the week and the list.
+- **The browser test of approvals decides nothing.** A decision would use up the demo data's submitted weeks, and the
+  test could not run twice. The request of a decision is a unit test; its rules are the API's integration tests
+  (`TimesheetsIT`).
+- The native date inputs show the browser's own date format; the page reads and sends `YYYY-MM-DD`.
+
+### Deviations from the plan
+
+- A7 is split in two (A7a, A7b).
+- The first commit makes npm refuse a wrong Node (see the section above), asked for by Szino after A6b.
+
+### Results
+
+- Frontend: lint, type check, 55 unit tests, the drift check, the production build with its CSP, 5 browser tests
+  against the local stack: all exit 0. Backend, image, smoke test and compose check as in the pull request.
+- Seen failing: 18 mutations, each caught by a unit test:
+
+  | Mutation                                                     | Failing test               |
+  | ------------------------------------------------------------ | -------------------------- |
+  | `Retry-After` ignored / no upper bound / a shorter wait wins | `rate-limit.spec` (each)   |
+  | a year read as an HTTP date                                  | `rate-limit.spec`          |
+  | the 429 sentence taken from the body                         | `rate-limit.spec`          |
+  | no banner                                                    | `app.spec`                 |
+  | a blank approval comment sent / rejecting without a reason   | `approvals-page.spec`      |
+  | `canDecide` ignored / no reload after a conflict             | `approvals-page.spec`      |
+  | the decision time in the browser's zone                      | `approvals-page.spec` (\*) |
+  | the report month from the browser's zone                     | `reports-page.spec`        |
+  | every state sent / the chosen states ignored                 | `reports-page.spec`        |
+  | no 366-day check / a path taken as the file name             | `reports-page.spec`        |
+  | bars scaled by the total, not the longest row                | `reports-page.spec` (\*)   |
+  | weeks shown as a date, not as their days                     | `reports-page.spec`        |
+
+  (\*) First survived:
+  - the approvals test ran in the machine's own time zone, which was the tenant's (Budapest); it now runs in
+    Kiritimati;
+  - the chart test compared two bars, and a ratio is the same at any scale; it now also checks that the longest bar
+    fills the width.
+
+  One mutation did not compile at first (my mistake); it was rewritten and then caught.

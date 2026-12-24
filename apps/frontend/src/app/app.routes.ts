@@ -19,9 +19,19 @@ export const routes: Routes = [
         path: 'week/:weekStart',
         loadComponent: () => import('./week/week-page').then((m) => m.WeekPage),
       },
-      { path: 'approvals', component: Placeholder, data: { title: 'Approvals', phase: 'A7' } },
-      { path: 'reports', component: Placeholder, data: { title: 'Reports', phase: 'A7' } },
-      { path: 'admin', component: Placeholder, data: { title: 'Administration', phase: 'A7' } },
+      {
+        path: 'approvals',
+        loadComponent: () => import('./approvals/approvals-page').then((m) => m.ApprovalsPage),
+      },
+      {
+        path: 'approvals/:id',
+        loadComponent: () => import('./approvals/approvals-page').then((m) => m.ApprovalsPage),
+      },
+      {
+        path: 'reports',
+        loadComponent: () => import('./reports/reports-page').then((m) => m.ReportsPage),
+      },
+      { path: 'admin', component: Placeholder, data: { title: 'Administration', phase: 'A7b' } },
       { path: '**', redirectTo: 'week' },
     ],
   },

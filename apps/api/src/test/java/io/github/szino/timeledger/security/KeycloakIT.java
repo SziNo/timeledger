@@ -128,6 +128,31 @@ class KeycloakIT {
     assertThat(body.get("role").asString()).isEqualTo(USER.role());
   }
 
+  /**
+   * Refresh token rotation (A6a): each refresh gives a new refresh token, and an old one is
+   * refused, so a stolen refresh token works at most until its owner refreshes again.
+   */
+  @Test
+  void aRefreshTokenWorksOnlyOnce() throws IOException, InterruptedException {
+    JsonNode first =
+        KeycloakLogin.tokens(
+            realmUrl(),
+            KeycloakRealm.CLIENT,
+            KeycloakRealm.WEB_ORIGIN + "/",
+            USER.email(),
+            KeycloakRealm.PASSWORD);
+    String used = first.get("refresh_token").asString();
+
+    HttpResponse<String> refreshed = KeycloakLogin.refresh(realmUrl(), KeycloakRealm.CLIENT, used);
+    assertThat(refreshed.statusCode()).as(refreshed.body()).isEqualTo(200);
+    String next = JSON.readTree(refreshed.body()).get("refresh_token").asString();
+    assertThat(next).isNotEqualTo(used);
+
+    HttpResponse<String> again = KeycloakLogin.refresh(realmUrl(), KeycloakRealm.CLIENT, used);
+    assertThat(again.statusCode()).as(again.body()).isEqualTo(400);
+    assertThat(JSON.readTree(again.body()).get("error").asString()).isEqualTo("invalid_grant");
+  }
+
   @Test
   void aUserCannotChangeTheirOwnTenantOrEMail() throws IOException, InterruptedException {
     String account = realmUrl() + "/account/";

@@ -7,7 +7,7 @@ Angular 22 (standalone components, signals, zoneless), Angular Material, strict 
 ## Run locally
 
 ```bash
-docker compose up --build   # in the repository root: PostgreSQL, Keycloak, the API, the web edge
+docker compose up --build   # in apps/: PostgreSQL, Keycloak, the API, the web edge
 ```
 
 Then open <http://localhost:8000>: the production build behind the local web edge (nginx), with the real security
@@ -42,7 +42,7 @@ only warns and installs anyway. The same holds for `tools/openapi`.
 
 ## Browser tests
 
-Run them with `scripts/e2e.sh` in the repository root, the same as CI. It removes the stack with its data, builds the
+Run them with `apps/scripts/e2e.sh`, the same as CI. It removes the stack with its data, builds the
 web edge, starts everything with the demo data, runs the tests in Playwright's image (the browser and its libraries,
 pinned), and removes the stack again. So every run starts from the same data, and a test may change it:
 

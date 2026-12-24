@@ -8,7 +8,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { TenantSettings } from '../tenant.service';
 import { Week } from './week-api';
-import { NOW, WeekPage } from './week-page';
+import { NOW } from '../clock';
+import { WeekPage } from './week-page';
 
 // Monday 21 December 2026, 03:00 in Los Angeles; already Tuesday 22 December in the browser.
 const NOW_INSTANT = new Date('2026-12-21T11:00:00Z');

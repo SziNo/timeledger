@@ -12,7 +12,12 @@
   }
 </mat-toolbar>
 
-@if (meService.error()) {
+@if (rateLimit.secondsLeft() > 0) {
+  <p class="error" role="alert" data-testid="rate-limit">
+    Your organisation is sending too many requests right now. Please wait
+    {{ rateLimit.secondsLeft() }} seconds, then try again.
+  </p>
+} @else if (meService.error()) {
   <p class="error" role="alert">The API could not be reached. Try again later.</p>
 }
 

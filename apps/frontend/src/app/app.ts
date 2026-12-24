@@ -6,6 +6,7 @@ import { MatSidenavModule } from '@angular/material/sidenav';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { OidcSecurityService } from 'angular-auth-oidc-client';
+import { RateLimit } from './http/rate-limit';
 import { MeService } from './me.service';
 
 /** The frame: a toolbar with the user, a menu by role, and the page. */
@@ -25,6 +26,7 @@ import { MeService } from './me.service';
 })
 export class App {
   private readonly oidc = inject(OidcSecurityService);
+  protected readonly rateLimit = inject(RateLimit);
   protected readonly meService = inject(MeService);
   protected readonly signedIn = toSignal(this.oidc.isAuthenticated$, {
     initialValue: { isAuthenticated: false, allConfigsAuthenticated: [] },

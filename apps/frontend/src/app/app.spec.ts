@@ -5,15 +5,20 @@ import { provideRouter } from '@angular/router';
 import { OidcSecurityService } from 'angular-auth-oidc-client';
 import { of } from 'rxjs';
 import { App } from './app';
+import { NOW } from './clock';
+import { RateLimit } from './http/rate-limit';
 
 describe('App', () => {
-  async function render(role: string): Promise<HTMLElement> {
+  let now = new Date('2026-12-21T10:00:00Z');
+
+  async function render(role: string, fixtureOut?: (f: unknown) => void): Promise<HTMLElement> {
     TestBed.configureTestingModule({
       imports: [App],
       providers: [
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
+        { provide: NOW, useValue: () => now },
         {
           provide: OidcSecurityService,
           useValue: {
@@ -34,6 +39,7 @@ describe('App', () => {
       role,
     });
     await fixture.whenStable();
+    fixtureOut?.(fixture);
     return fixture.nativeElement as HTMLElement;
   }
 
@@ -60,5 +66,28 @@ describe('App', () => {
       'Reports',
       'Administration',
     ]);
+  });
+
+  it('tells the user how long to wait after a 429', async () => {
+    // Only the countdown's timer: Angular's own scheduling keeps the real ones.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      let fixture: { whenStable(): Promise<unknown> } | undefined;
+      const page = await render('member', (f) => (fixture = f as typeof fixture));
+      expect(page.querySelector('[data-testid=rate-limit]')).toBeNull();
+
+      TestBed.inject(RateLimit).limited(20);
+      await fixture!.whenStable();
+      expect(page.querySelector('[data-testid=rate-limit]')?.textContent).toContain(
+        'wait 20 seconds',
+      );
+
+      now = new Date(now.getTime() + 20_000);
+      vi.advanceTimersByTime(20_000);
+      await fixture!.whenStable();
+      expect(page.querySelector('[data-testid=rate-limit]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

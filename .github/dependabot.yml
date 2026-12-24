@@ -12,6 +12,17 @@ updates:
       maven:
         patterns: ["*"]
 
+  # The base images in apps/api/Dockerfile: Dependabot updates both the tag and the digest.
+  - package-ecosystem: docker
+    directory: /apps/api
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      docker:
+        patterns: ["*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

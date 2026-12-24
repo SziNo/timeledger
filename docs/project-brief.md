@@ -107,9 +107,9 @@ the two earlier apps.
   later **Amazon Cognito** on the platform. **The app must not know which one it is**: the issuer URL, the audience
   and the names of the claims come from configuration.
 - **Frontend:** **Angular** (the current major version), standalone components, signals, strict TypeScript; Angular
-  Material for the components (propose otherwise if you have a strong reason). The OIDC login with Authorization Code
-  - PKCE through a maintained, certified library. API types generated from the backend's OpenAPI document, with a drift
-    check in CI.
+  Material for the components (propose otherwise if you have a strong reason). The OIDC login with
+  Authorization Code + PKCE through a maintained, certified library. API types generated from the backend's OpenAPI
+  document, with a drift check in CI.
 
 ### 4.2 Tenants, users, roles
 
@@ -258,7 +258,7 @@ Each phase ends with a pull request, the docs updated (notes, questions, the exp
 
 | Phase  | What                                                                                                                                                                                                                                                                                                          |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A0** | the repository: the name, `git init`, `.gitignore`, `gh repo create SziNo/timeledger --public --source .`; `CLAUDE.md`; `docs/` with the three docs; this file → `docs/project-brief.md`; a README skeleton                                                                                                       |
+| **A0** | the repository: the name, `git init`, `.gitignore`, `gh repo create SziNo/timeledger --public --source .`; `CLAUDE.md`; `docs/` with the three docs; this file → `docs/project-brief.md`; a README skeleton                                                                                                   |
 | **A1** | the backend skeleton: settings, JSON logs, the request log, health and metrics on the management port, problem+json errors, the Dockerfile (8080, 10001, read-only), a smoke test, the first tests; a minimal CI and the repository's ruleset                                                                 |
 | **A2** | the data model, Flyway, **row-level security with the two roles**, the isolation tests at SQL level, the generator and `seed-demo`                                                                                                                                                                            |
 | **A3** | sign-in: the resource server, Keycloak in compose with the realm import, the tenant from the token, memberships and roles, the 403s; tests with signed test tokens                                                                                                                                            |

@@ -12,6 +12,39 @@ public final class TestMembers {
 
   private TestMembers() {}
 
+  /** A tenant with no rows besides its own, as {@code create-tenant} makes it. */
+  public static UUID tenant(Connection owner, String name) throws SQLException {
+    UUID id = UUID.randomUUID();
+    owner.setAutoCommit(false);
+    try (PreparedStatement insert =
+        owner.prepareStatement("insert into tenants (id, name) values (?, ?)")) {
+      TenantAwareJpaTransactionManager.setTenant(owner, id);
+      insert.setObject(1, id);
+      insert.setString(2, name);
+      insert.executeUpdate();
+      owner.commit();
+    } finally {
+      owner.setAutoCommit(true);
+    }
+    return id;
+  }
+
+  /** Runs one statement as the owner with the tenant set, for the rows a test needs. */
+  public static void execute(Connection owner, UUID tenant, String sql, Object... values)
+      throws SQLException {
+    owner.setAutoCommit(false);
+    try (PreparedStatement statement = owner.prepareStatement(sql)) {
+      TenantAwareJpaTransactionManager.setTenant(owner, tenant);
+      for (int i = 0; i < values.length; i++) {
+        statement.setObject(i + 1, values[i]);
+      }
+      statement.executeUpdate();
+      owner.commit();
+    } finally {
+      owner.setAutoCommit(true);
+    }
+  }
+
   public static UUID add(
       Connection owner, UUID tenant, String email, String role, boolean active, String sub)
       throws SQLException {

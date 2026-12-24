@@ -1,0 +1,23 @@
+# This repository is public on its own, so it has its own Dependabot. In the platform repository
+# only apps/ is copied, and the platform's dependabot.yml takes over.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /apps/api
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      maven:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]

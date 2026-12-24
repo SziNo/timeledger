@@ -7,14 +7,15 @@ copied into the platform repository without changes.
 
 The first argument decides what the process does (one image, several commands):
 
-| Command         | What                                                                       | Since |
-| --------------- | -------------------------------------------------------------------------- | ----- |
-| `api` (default) | the web application                                                        | A1a   |
-| `migrate`       | applies the database migrations as the owner role, then exits (`0` or `1`) | A2a   |
-| anything else   | prints the usage and exits with code `64`                                  | A1a   |
+| Command         | What                                                                        | Since |
+| --------------- | --------------------------------------------------------------------------- | ----- |
+| `api` (default) | the web application                                                         | A1a   |
+| `migrate`       | applies the database migrations as the owner role, then exits (`0` or `1`)  | A2a   |
+| `seed-demo`     | writes the demo tenants into an empty database, then exits (`0`, `1`, `64`) | A2b   |
+| anything else   | prints the usage and exits with code `64`                                   | A1a   |
 
-The other operator commands (`create-tenant`, `add-member`, `seed-demo`) arrive in later phases. Migrations never run
-when the API starts.
+The other operator commands (`create-tenant`, `add-member`) arrive in a later phase. Migrations never run when the API
+starts.
 
 ## Ports and endpoints
 
@@ -58,7 +59,8 @@ Only environment variables. A missing or invalid value stops the start with a me
 | `TIMELEDGER_DB_OWNER_PASSWORD` | yes      | its password                                                                       |
 
 `migrate` never needs `TIMELEDGER_DB_PASSWORD`, and `api` never needs the owner's settings: give each process only its
-own.
+own. `seed-demo` is the exception: it is for local and demo databases only, and needs both (the API's settings plus
+`TIMELEDGER_DB_OWNER_USER` and `TIMELEDGER_DB_OWNER_PASSWORD`).
 
 Example of the error when settings are missing:
 
@@ -93,6 +95,26 @@ PostgreSQL 18, schema `timeledger`, two roles. Details and the reasons: `docs/pr
 `app.tenant_id` is set for the transaction. Only `TenantAwareJpaTransactionManager` sets it, from
 `TenantContext.runAs(tenantId, ...)`. **A data migration** (an `UPDATE` over existing rows) therefore runs per tenant
 through `runAs`, not as a plain Flyway SQL file, which would change 0 rows without an error.
+
+## The demo data
+
+`seed-demo [--anchor-week=YYYY-MM-DD]` writes three invented companies and one quarter (13 weeks) of their time. The
+anchor is the Monday of the "current" week; the default is this week in Budapest.
+
+| Tenant                     | Domain                    | People | Admins | Managers | Members | Projects | Rounding |
+| -------------------------- | ------------------------- | ------ | ------ | -------- | ------- | -------- | -------- |
+| Lindqvale Ltd              | `lindqvale.example.com`   | 8      | 2      | 1        | 5       | 4        | 15 min   |
+| Brackenmoor Consulting Ltd | `brackenmoor.example.com` | 25     | 2      | 4        | 19      | 8        | 5 min    |
+| Quorrel Engineering Ltd    | `quorrel.example.com`     | 60     | 3      | 8        | 49      | 14       | 6 min    |
+
+- **Deterministic:** the same anchor week gives the same data, byte for byte (the log prints its checksum). The
+  tenants' ids depend only on the seed, so a second run with any anchor finds them and stops with exit code `1`.
+- **Through the product's own path:** the tenant rows are written as the owner role, everything else as the app role
+  inside `TenantContext.runAs`, so the demo data passes row-level security.
+- **The weeks:** working days only, without the Hungarian public holidays (24 December is off as a demo
+  simplification; bridging Saturdays are left out). Some leave days and overtime weeks. Older weeks are approved, some
+  after a rejection; a few recent ones are rejected and still open; last week is submitted; the current week is a
+  draft, Monday to Wednesday.
 
 ## Logs
 
@@ -186,6 +208,8 @@ docker exec -e TIMELEDGER_DB_USER=timeledger_app -e TIMELEDGER_DB_PASSWORD=dev-a
 export TIMELEDGER_DB_HOST=localhost TIMELEDGER_DB_NAME=postgres TIMELEDGER_DB_SSLMODE=disable
 TIMELEDGER_DB_USER=timeledger_app TIMELEDGER_DB_OWNER_USER=timeledger_owner TIMELEDGER_DB_OWNER_PASSWORD=dev-owner \
   ./mvnw -q spring-boot:run -Dspring-boot.run.arguments=migrate
+TIMELEDGER_DB_USER=timeledger_app TIMELEDGER_DB_PASSWORD=dev-app TIMELEDGER_DB_OWNER_USER=timeledger_owner \
+  TIMELEDGER_DB_OWNER_PASSWORD=dev-owner ./mvnw -q spring-boot:run -Dspring-boot.run.arguments=seed-demo
 TIMELEDGER_DB_USER=timeledger_app TIMELEDGER_DB_PASSWORD=dev-app ./mvnw spring-boot:run
 curl -s localhost:8080/api/version
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8081/readyz

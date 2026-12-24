@@ -19,6 +19,11 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      # Java stays on an LTS release. A new major (for example 26, not an LTS) also needs
+      # .sdkmanrc, CI and the measured AOT cache to move: a decision of its own, not an update.
+      - dependency-name: eclipse-temurin
+        update-types: ["version-update:semver-major"]
     groups:
       docker:
         patterns: ["*"]

@@ -2,7 +2,9 @@ package io.github.szino.timeledger;
 
 import io.github.szino.timeledger.config.TimeledgerProperties;
 import io.github.szino.timeledger.ops.MigrateCommand;
+import io.github.szino.timeledger.ops.SeedDemoCommand;
 import java.io.PrintStream;
+import java.time.Clock;
 import java.util.Arrays;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -14,10 +16,11 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
  * <ul>
  *   <li>{@code api} (the default): the web application.
  *   <li>{@code migrate}: the database migrations, as the owner role (see {@link MigrateCommand}).
+ *   <li>{@code seed-demo}: the demo tenants, into an empty database (see {@link SeedDemoCommand}).
  * </ul>
  *
- * <p>The other operator commands ({@code create-tenant}, {@code add-member}, {@code seed-demo})
- * arrive in later phases.
+ * <p>The other operator commands ({@code create-tenant}, {@code add-member}) arrive in a later
+ * phase.
  */
 @SpringBootApplication
 // Named, not scanned: the settings of the operator commands (for example the owner role's
@@ -35,6 +38,7 @@ public class TimeledgerApplication {
       Commands:
         api        run the web application (the default)
         migrate    apply the database migrations (as the owner role)
+        seed-demo  write the demo tenants into an empty database [--anchor-week=YYYY-MM-DD]
       """;
 
   public static void main(String[] args) {
@@ -59,6 +63,7 @@ public class TimeledgerApplication {
         yield 0;
       }
       case "migrate" -> MigrateCommand.run(rest);
+      case "seed-demo" -> SeedDemoCommand.run(rest, Clock.systemUTC(), err);
       default -> {
         err.println("Unknown command: " + command);
         err.print(USAGE);

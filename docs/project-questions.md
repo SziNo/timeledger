@@ -284,3 +284,51 @@ A time entry points to the project and the member directly, not to the assignmen
 history. A member or a project is part of the history itself: they are deactivated or archived instead.
 
 </details>
+
+## A2b: the generator and `seed-demo`
+
+1. The generator uses `HashSet`s. How does it stay deterministic, and how would you notice if it stopped?
+
+<details>
+<summary>Answer</summary>
+
+The sets are only asked `contains` (leave days) or `add` (e-mail duplicates). Nothing is ever iterated in a set's
+order: every loop runs over a list. If someone iterated a set, the order could change between runs or JDKs, and the
+checksum test would fail. This was tried on purpose: the people iterated through a `HashSet` broke the checksum.
+
+</details>
+
+2. Why does a second `seed-demo` with a different `--anchor-week` still find the existing demo data?
+
+<details>
+<summary>Answer</summary>
+
+The tenants' ids come from the seed alone, before anything that depends on the anchor. So the existing tenants are
+found under the same ids whatever the anchor is. If the ids depended on the anchor, a second run next week would write
+a second copy of every company.
+
+</details>
+
+3. `SeedDemoIT` compares the checksum of the database's rows with the generator's. What does that prove that a count of
+   rows would not?
+
+<details>
+<summary>Answer</summary>
+
+That every value arrived unchanged: each id, each minute, each timestamp to the second, each note. A count stays the
+same if a writer swapped two columns, lost the time zone of a timestamp, or wrote the same row twice and skipped
+another.
+
+</details>
+
+4. Why does `seed-demo` need the owner's password, and why is that acceptable here but not for the API?
+
+<details>
+<summary>Answer</summary>
+
+The app role has no `INSERT` on `tenants`: only the operator (the owner) creates tenants. `seed-demo` creates three, so
+it needs the owner for those rows; everything else goes through the app role and row-level security. It is a command
+for local and demo databases. The API in production must never hold the owner's password, because with it a bug could
+change the schema.
+
+</details>

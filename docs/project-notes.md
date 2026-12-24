@@ -1582,3 +1582,108 @@ awaitWaiting(watcher, 10);          // pg_stat_activity: ten waiting for a lock
 holder.commit();                    // now they write, one after the other
 assertThat(statuses).filteredOn(s -> s == 200).hasSize(1);
 ```
+
+## A5b: reports and the CSV export
+
+### What was built
+
+- `GET /api/reports`: minutes by project, person or week, in all and per state.
+- `GET /api/reports/entries.csv`: every entry in scope, one CSV line each, as a download.
+- `ReportScope`: whose time a caller sees, in one place for both.
+- `Csv`: the cell rules (guard, quoting, numbers, hours, line ends).
+- First commit: the A4b parallel 24-hour test holds the lock itself (`LockWaits`, shared with A5a's test).
+- Tests: `CsvTest` (12), `ReportsIT` (8).
+
+### Why: the decisions
+
+From A0: the scope per role, with a test per role; the CSV injection guard, RFC 4180, the UTF-8 byte order mark; no
+locale in the API.
+
+Szino decided before the phase:
+
+- **Every logged minute counts**, whatever the state of its week. A `status` filter (one or more states) leaves
+  states out, and every total is also split by state, so "approved only" is one filter or one column away. Rejected:
+  only approved time (a manager could not see this week's work until it is approved).
+- **A `minutes` column as a whole number** next to `hours` (two decimals, a dot): whole numbers add up the same in
+  every locale, also in a Hungarian Excel, where a dot is not a decimal sign. The README says how to open the file
+  there (Data → From Text/CSV).
+
+Decided by best practice (proposed in A5a, accepted):
+
+- **A report covers at most 366 days** (a whole year, also a leap year). A longer period is `400` on `to`. It keeps
+  one request's work bounded; a longer analysis is several requests.
+- **The CSV has one line per entry**, not totals: a spreadsheet can group it any way, and the totals are in the JSON
+  report anyway.
+- **Hours with a dot**, made with `BigDecimal` (no locale and no binary fractions): 20 minutes is `0.33`, 90 is
+  `1.50`.
+
+And:
+
+- **The scope is SQL text per role, never built from input**, appended to every report query:
+
+  ```java
+  case "manager" ->
+      """
+      (e.member_id = :me
+       or e.project_id in (select id from projects where lead_id = :me)
+       or e.member_id in (select id from members where approver_id = :me))""";
+  ```
+
+  Filters narrow inside the scope: a member asking for someone else's time gets an empty report, not an error.
+
+- **The CSV is written while the rows are read** (`RowCallbackHandler` into the response writer), in one read-only
+  transaction; nothing holds the whole file in memory. The input is checked before the first byte, so a bad request
+  is still a `400` problem, not half a file.
+- **A manager also sees their own time** (A0 said "the projects they lead and the weeks of the people they
+  approve"); everyone sees their own.
+
+### Deviations from the plan
+
+- None in scope.
+
+### Results
+
+- `./mvnw -B clean verify`: exit 0. 69 unit tests (57 + 12) and 104 integration tests (96 + 8), 0 failures.
+- `apps/api/scripts/smoke-test.sh` on a fresh image: 25 checks passed. `scripts/compose-check.sh`: 12 checks passed.
+- Every new rule was seen failing (17 mutations, each test run, the file put back):
+
+  | Mutation                                                    | Failing test                      |
+  | ----------------------------------------------------------- | --------------------------------- |
+  | a manager without their led projects / approvees / own time | the manager test (each)           |
+  | a member sees everyone                                      | the member test                   |
+  | the state filter or the project filter ignored              | the filter tests (each)           |
+  | no year limit / the limit off by one day                    | the input test (each)             |
+  | `to` before `from` / an unknown state allowed               | the input test (each)             |
+  | the total per state not counted                             | the admin test                    |
+  | no injection guard / no quoting                             | `CsvTest` and the CSV test (each) |
+  | hours in the default locale (`String.format`)               | `CsvTest` (with `hu-HU`, `de-DE`) |
+  | no byte order mark                                          | the CSV test                      |
+  | LF instead of CRLF                                          | `CsvTest`                         |
+  | a negative number guarded like text                         | `CsvTest`                         |
+
+- The A4b race test, now holding the lock: green three times; without `FOR UPDATE` it failed three times out of three.
+
+### The code, with its comments
+
+The guard (`Csv`):
+
+```java
+/** A cell typed by a person (a name, a project, a note): guarded, then quoted if needed. */
+static String text(String value) {
+  String guarded = needsGuard(value) ? "'" + value : value;
+  return quote(guarded);
+}
+
+/** Minutes as hours with a dot and two decimals: 90 → 1.50. */
+static String hours(int minutes) {
+  return BigDecimal.valueOf(minutes)
+      .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP)
+      .toPlainString();
+}
+```
+
+A line of the export, as the test expects it:
+
+```text
+2026-12-08,2026-12-07,Mia,Alpha,submitted,60,1.00,"'=HYPERLINK(""http://example.com"")"
+```

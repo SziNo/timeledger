@@ -26,8 +26,8 @@ Work in progress, built phase by phase. Each phase is one reviewed pull request.
 | A3    | sign-in, Keycloak in compose, tenant from the token, memberships, roles | done        |
 | A4a   | projects, members, tenant settings, the audit log (the admin API)       | done        |
 | A4b   | time entries, the week view, rounding, copy last week                   | in review   |
-| A5a   | submitting, withdrawing, approving and rejecting weeks                  | in review   |
-| A5b   | reports and the CSV export                                              | not started |
+| A5a   | submitting, withdrawing, approving and rejecting weeks                  | done        |
+| A5b   | reports and the CSV export                                              | in review   |
 | A6    | frontend frame: Angular, OIDC login, week view, OpenAPI types           | not started |
 | A7    | frontend: approvals, reports, admin pages, audit log                    | not started |
 | A8    | full `docker compose`, complete CI, CSP measured in a browser           | not started |

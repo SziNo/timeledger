@@ -3,6 +3,7 @@ package io.github.szino.timeledger.timesheets;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.szino.timeledger.support.Http;
+import io.github.szino.timeledger.support.LockWaits;
 import io.github.szino.timeledger.support.MigratedDatabase;
 import io.github.szino.timeledger.support.TestIdentityProvider;
 import io.github.szino.timeledger.support.TestMembers;
@@ -11,9 +12,9 @@ import java.io.IOException;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -343,7 +344,7 @@ class TimesheetsIT {
         results.add(pool.submit(() -> decision(decider, id, "approve", state, null).statusCode()));
       }
       results.add(pool.submit(() -> withdraw(org.member(), THIS_WEEK).statusCode()));
-      awaitWaiting(watcher, 10);
+      assertThat(LockWaits.await(watcher, 10, Duration.ofSeconds(20))).isTrue();
       holder.commit();
 
       List<Integer> statuses = new ArrayList<>();
@@ -358,29 +359,6 @@ class TimesheetsIT {
           TestMembers.audits(owner, org.tenant(), "timesheet.approved")
               + TestMembers.audits(owner, org.tenant(), "timesheet.withdrawn");
       assertThat(changes).isEqualTo(1);
-    }
-  }
-
-  /** Waits until {@code count} statements of the app role wait for a lock. */
-  private static void awaitWaiting(Connection administrator, int count) throws Exception {
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-    while (true) {
-      try (PreparedStatement waiting =
-          administrator.prepareStatement(
-              "select count(*) from pg_stat_activity"
-                  + " where usename = ? and wait_event_type = 'Lock'"); ) {
-        waiting.setString(1, MigratedDatabase.APP);
-        try (ResultSet rows = waiting.executeQuery()) {
-          rows.next();
-          if (rows.getInt(1) >= count) {
-            return;
-          }
-        }
-      }
-      if (System.nanoTime() > deadline) {
-        throw new AssertionError("Not all requests reached the lock in 20 seconds.");
-      }
-      Thread.sleep(20);
     }
   }
 

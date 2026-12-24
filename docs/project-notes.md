@@ -199,7 +199,8 @@ at a time. These are the results. Each one names the rejected alternatives.
 | A2a   | data model, Flyway, row-level security, the two roles, the isolation tests (in CI with Testcontainers)             |
 | A2b   | the generator and `seed-demo`                                                                                      |
 | A3    | sign-in, Keycloak in compose, the generated realm, tenant from the token, memberships, roles, 403s                 |
-| A4    | projects, time entries, the week view's API, **members and tenant settings**, validation, the audit log            |
+| A4a   | projects, **members and tenant settings**, the audit log's API, validation, optimistic locking                     |
+| A4b   | time entries, the week view's API, rounding on save, the 24-hour limit, copy last week                             |
 | A5    | timesheets, reports, the CSV export                                                                                |
 | A6    | the frontend frame, the OIDC login, the week view, **OpenAPI type generation and the drift check**, npm Dependabot |
 | A7    | approvals, reports with a chart, the admin pages, the audit log, a kind 429                                        |
@@ -1199,4 +1200,133 @@ The tenant for the rest of the request (`MembershipFilter`):
 // The validators have checked that the claim is a UUID.
 UUID tenant = UUID.fromString(token.getToken().getClaimAsString(tenantClaim));
 request.setAttribute(RequestLogFilter.TENANT_ATTRIBUTE, tenant.toString());
+```
+
+## A4a: the admin's API (projects, members, tenant settings, the audit log)
+
+A4 is split in two (Szino's decision): A4a is the admin side, A4b the time entries and the week view.
+
+### What was built
+
+- `GET`/`PUT /api/tenant`: the settings. Every member reads them; an admin changes them.
+- `GET`/`PUT /api/members[/{id}]`: list a tenant's members, change the name, role, approver and active flag.
+- `GET`/`POST`/`PUT /api/projects[/{id}]` and `PUT`/`DELETE /api/projects/{id}/members/{memberId}`: projects and who
+  works on them.
+- `GET /api/audit`: the audit log, newest first, a page at a time.
+- `V2__versions.sql`: a `version` column on `tenants`, `members` and `projects`.
+- The first JPA entities (`Tenant`, `MemberRow`, `ProjectRow`) and an `AuditLog` writer.
+- Problems: `400` with `errors: [{field, message}]`; `409` with a type per rule (`ApiProblem`).
+- Tests: `AdminApiIT` (11); `RowLevelSecurityIT` and `MigrateIT` updated for V2.
+
+### Why: the decisions
+
+Szino decided before the phase:
+
+- **Optimistic locking with a `version` column, 409 on a conflict.** A `PUT` names the version it was made on.
+  - Two checks, because they catch different things:
+    - **the client's version against the row's**, before the change: an edit made on an old page;
+    - **JPA's `@Version` in the `UPDATE`** (`... where version = ?`): two edits that read the same version at the same
+      moment. That `OptimisticLockingFailureException` is the same 409 `stale` problem.
+  - Tested with ten parallel edits on one version: exactly one 200 and nine 409. Without `@Version`, all ten got 200
+    (lost updates), so the test fails.
+  - In A4b the 24-hour limit still locks the week's timesheet row (`FOR UPDATE`), independent of the versions.
+- **Two pull requests** (A4a, A4b).
+
+Decided by best practice (the rules come from the A0 decisions):
+
+- **JPA for the rows an admin edits** (they need `@Version`), `JdbcClient` for lists, joins, the audit log and
+  set-based updates. Every query runs in the app's transactions, so row-level security applies to both. Rejected:
+  only JPA (the audit list and "clear the lead of every project" are plain SQL); only JDBC (versioning by hand in every
+  `UPDATE`).
+- **`PUT` with the whole editable state, not `PATCH`.** With `PATCH`, a missing `approverId` and `"approverId": null`
+  would mean different things. A `PUT` is simple to check and to audit.
+- **The version in the body, not in `If-Match`.** The frontend reads it with the row anyway, and CloudFront needs no
+  extra header rules. Rejected: `ETag` and `If-Match` (more plumbing for the same check).
+- **`400` for invalid input, `409` for a broken rule.** `400` has `errors` per field; a `409` has a type the frontend
+  can act on: `stale`, `last-admin`, `week-start-locked`, `duplicate-name` (with the field), `project-archived`.
+- **Another tenant's row is `404`**, as if it did not exist. Row-level security hides it, and a `403` would confirm
+  that the id exists.
+- **The tenant keeps an active admin.** Demoting or deactivating the last one is `409 last-admin`. Without it nobody
+  could change the settings or the roles any more. It is counted inside the transaction.
+- **Who can no longer approve stops approving.** A manager demoted to member, or anyone deactivated, is cleared as
+  approver from their people (their weeks go to the admins, as decided in A0) and as lead from their projects. Each
+  clear has an audit row and raises the version of the row it changed.
+- **The first day of the week is locked** once the tenant has a timesheet that is not a draft (A0 decision). The
+  other settings can change any time. `GET /api/tenant` says `weekStartLocked`, so the UI can explain it.
+- **Projects:** the name is unique without regard to case (the V1 index; checked first for a clear 409). The lead is
+  an active admin or manager. Nobody new on an archived project. Adding twice or removing twice changes nothing
+  and writes one audit row, so a retried request is harmless.
+- **Who sees which projects:** an admin sees all; everyone else the ones they work on or lead.
+- **The audit log is paged by id** (`before`), not by offset: a page stays right while new rows arrive, and a deep
+  page costs the same as the first. At most 100 rows a page.
+- **The audit details** are `{"field": [before, after]}`, as text.
+- **Only an admin changes members.** The members' e-mail addresses and `sub` are not editable: they link the member
+  to the person. New members still come from `add-member`; an admin page for it is in A7.
+- **A role change is in force at the next request.** The token has no role; the role is read from the database on
+  every request (A3).
+
+### Deviations from the plan
+
+- Rounding on save (Szino's rule: to the nearest unit, at least one unit, half way up) belongs to the entries, so it
+  is in A4b, not here.
+- New: `TenantRules` holds the time-zone and rounding rules for both the API and `create-tenant`.
+- `MigrateIT` now expects as many applied migrations as there are files, not exactly one.
+- The parameter check of `/api/audit` uses Spring MVC's own method validation: with `@Validated` on the class, a
+  limit over 100 was a 500 (found by the test).
+
+### Results
+
+- `./mvnw -B clean verify`: exit 0. 39 unit tests and 78 integration tests, 0 failures (A3: 39 and 67).
+- `apps/api/scripts/smoke-test.sh` on a fresh image (it runs `migrate`, so V2 too): 26 checks passed.
+- `scripts/compose-check.sh`: 12 checks passed.
+- Every new rule was seen failing (18 mutations, each test run, the file put back):
+
+  | Mutation                                                  | Failing test                           |
+  | --------------------------------------------------------- | -------------------------------------- |
+  | V2's grant on `tenants.version` (before the test changed) | the rights matrix                      |
+  | no `@Version` on the tenant                               | ten parallel edits: 10 × 200           |
+  | an old version accepted                                   | the settings test (stale)              |
+  | the last admin may step down                              | "the tenant keeps an active admin"     |
+  | own approver / a plain member as approver                 | the approver test (each)               |
+  | a demoted manager keeps approving and leading             | the demotion test                      |
+  | the first day of the week not locked                      | the lock test                          |
+  | any time zone                                             | the validation test                    |
+  | a duplicate project name                                  | the projects test (500 instead of 409) |
+  | a plain member as lead                                    | the projects test                      |
+  | someone added to an archived project                      | the assignments test                   |
+  | an assignment audited twice                               | the assignments test                   |
+  | members see every project                                 | the assignments test                   |
+  | an audit page over 100 / the paging off by one            | the audit test (each)                  |
+  | managers may change members                               | the members test                       |
+  | no `member.updated` audit row                             | the members test                       |
+
+### The code, with its comments
+
+The two version checks (`TenantSettings`, `Tenant`, `ProblemDetailsAdvice`):
+
+```java
+Tenant tenant = current(admin);
+if (tenant.version() != change.version()) {
+  throw ApiProblem.stale();
+}
+...
+tenant.change(change.name(), change.timeZone(), change.weekStart(), change.roundingMinutes());
+tenants.saveAndFlush(tenant); // update ... where id = ? and version = ?
+
+/**
+ * Two edits of the same row at the same moment: the version check in the database refused the
+ * second (the client's version was right when it was read). The same answer as a stale version.
+ */
+@ExceptionHandler(OptimisticLockingFailureException.class)
+```
+
+The last admin (`Members`):
+
+```java
+boolean wasActiveAdmin = row.active() && row.role().equals("admin");
+boolean staysActiveAdmin = change.active() && change.role().equals("admin");
+if (wasActiveAdmin && !staysActiveAdmin && members.countByRoleAndActiveTrue("admin") <= 1) {
+  throw ApiProblem.conflict(
+      LAST_ADMIN, "The tenant must keep at least one active admin.", "role", "last admin");
+}
 ```

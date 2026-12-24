@@ -38,6 +38,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>{@code --anchor-week=YYYY-MM-DD} (a Monday) sets the current week of the data; the default is
  * this week in Budapest. The same anchor always gives the same data.
+ *
+ * <p>{@code --if-empty} makes "the demo tenants are already there" a success that writes nothing,
+ * for {@code docker compose up}, which runs the command again on every start.
  */
 @EnableConfigurationProperties(OwnerLogin.class)
 public final class SeedDemoCommand {
@@ -46,6 +49,7 @@ public final class SeedDemoCommand {
   static final int EXIT_USAGE = 64;
 
   private static final String ANCHOR = "--anchor-week=";
+  private static final String IF_EMPTY = "--if-empty";
   private static final Logger log = LoggerFactory.getLogger(SeedDemoCommand.class);
 
   private SeedDemoCommand() {}
@@ -53,16 +57,19 @@ public final class SeedDemoCommand {
   /**
    * Writes the demo data.
    *
-   * @return 0 when the data was written, 1 when the demo tenants already exist or writing failed,
-   *     64 for a wrong anchor week
+   * @return 0 when the data was written (or, with {@code --if-empty}, was already there), 1 when
+   *     the demo tenants already exist or writing failed, 64 for a wrong anchor week
    */
   public static int run(String[] args, Clock clock, PrintStream err) {
     LocalDate anchor =
         LocalDate.now(clock.withZone(ZoneId.of("Europe/Budapest")))
             .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
     List<String> rest = new ArrayList<>();
+    boolean ifEmpty = false;
     for (String arg : args) {
-      if (arg.startsWith(ANCHOR)) {
+      if (arg.equals(IF_EMPTY)) {
+        ifEmpty = true;
+      } else if (arg.startsWith(ANCHOR)) {
         try {
           anchor = LocalDate.parse(arg.substring(ANCHOR.length()));
         } catch (DateTimeParseException e) {
@@ -82,11 +89,12 @@ public final class SeedDemoCommand {
         new SpringApplication(TimeledgerApplication.class, SeedDemoCommand.class);
     application.setWebApplicationType(WebApplicationType.NONE);
     try (ConfigurableApplicationContext context = application.run(rest.toArray(String[]::new))) {
-      return seed(context, anchor);
+      return seed(context, anchor, ifEmpty);
     }
   }
 
-  private static int seed(ConfigurableApplicationContext context, LocalDate anchor) {
+  private static int seed(
+      ConfigurableApplicationContext context, LocalDate anchor, boolean ifEmpty) {
     TimeledgerProperties.Db db = context.getBean(TimeledgerProperties.class).db();
     OwnerLogin owner = context.getBean(OwnerLogin.class);
     String url = DatabaseUrl.of(db.host(), db.port(), db.name(), db.sslmode(), db.sslrootcert());
@@ -98,6 +106,10 @@ public final class SeedDemoCommand {
               context.getBean(JdbcTemplate.class),
               context.getBean(TransactionTemplate.class));
       List<UUID> existing = writer.existing(DemoGenerator.tenantIds(DemoGenerator.SEED));
+      if (!existing.isEmpty() && ifEmpty) {
+        log.info("The demo tenants are already there ({}); nothing written.", existing);
+        return 0;
+      }
       if (!existing.isEmpty()) {
         log.error(
             "The demo tenants already exist ({}). seed-demo writes only into an empty database;"

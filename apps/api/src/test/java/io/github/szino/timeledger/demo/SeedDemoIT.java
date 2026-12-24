@@ -16,8 +16,10 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -60,6 +62,15 @@ class SeedDemoIT {
                 arguments("--anchor-week=" + ANCHOR.plusWeeks(1)), NEVER_USED, System.err))
         .isEqualTo(1);
     assertThat(dump()).isEqualTo(dumped);
+
+    // With --if-empty (docker compose runs it on every start) the same is a success.
+    assertThat(
+            SeedDemoCommand.run(
+                arguments("--anchor-week=" + ANCHOR.plusWeeks(1), "--if-empty"),
+                NEVER_USED,
+                System.err))
+        .isZero();
+    assertThat(dump()).isEqualTo(dumped);
   }
 
   @Test
@@ -74,20 +85,21 @@ class SeedDemoIT {
     assertThat(err.toString(StandardCharsets.UTF_8)).contains("must be a Monday");
   }
 
-  private static String[] arguments(String anchor) {
-    return new String[] {
-      anchor,
-      "--timeledger.db.host=" + postgres.getHost(),
-      "--timeledger.db.port=" + postgres.getMappedPort(5432),
-      "--timeledger.db.name=" + postgres.getDatabaseName(),
-      "--timeledger.db.user=" + MigratedDatabase.APP,
-      "--timeledger.db.password=" + MigratedDatabase.APP_PASSWORD,
-      "--timeledger.db.sslmode=disable",
-      "--timeledger.db.owner.user=" + MigratedDatabase.OWNER,
-      "--timeledger.db.owner.password=" + MigratedDatabase.OWNER_PASSWORD,
-      "--server.port=0",
-      "--management.server.port=0"
-    };
+  private static String[] arguments(String... options) {
+    return Stream.concat(
+            Arrays.stream(options),
+            Stream.of(
+                "--timeledger.db.host=" + postgres.getHost(),
+                "--timeledger.db.port=" + postgres.getMappedPort(5432),
+                "--timeledger.db.name=" + postgres.getDatabaseName(),
+                "--timeledger.db.user=" + MigratedDatabase.APP,
+                "--timeledger.db.password=" + MigratedDatabase.APP_PASSWORD,
+                "--timeledger.db.sslmode=disable",
+                "--timeledger.db.owner.user=" + MigratedDatabase.OWNER,
+                "--timeledger.db.owner.password=" + MigratedDatabase.OWNER_PASSWORD,
+                "--server.port=0",
+                "--management.server.port=0"))
+        .toArray(String[]::new);
   }
 
   /** Every row, read as the administrator (no row-level security), in the generator's form. */

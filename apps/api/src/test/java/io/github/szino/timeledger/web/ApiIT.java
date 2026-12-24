@@ -81,6 +81,15 @@ class ApiIT {
         .isEqualTo("req-404-test");
   }
 
+  /** The OpenAPI document is made by a test and committed; the running API never serves it. */
+  @Test
+  void theOpenApiDocumentIsNotServed() {
+    for (String path : List.of("/v3/api-docs", "/v3/api-docs.yaml", "/swagger-ui.html")) {
+      assertProblem(http().api("GET", path), 404);
+    }
+    assertThat(http().management("/v3/api-docs").statusCode()).isEqualTo(404);
+  }
+
   @Test
   void aWrongMethodIsA405Problem() {
     assertProblem(http().api("DELETE", "/api/version"), 405);

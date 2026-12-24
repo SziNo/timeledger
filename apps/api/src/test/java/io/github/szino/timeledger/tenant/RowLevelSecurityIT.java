@@ -332,7 +332,8 @@ class RowLevelSecurityIT {
       }
       assertThat(tableRights).isEqualTo(expected);
 
-      // On tenants, UPDATE is granted column by column: the settings only, never the id.
+      // On tenants, UPDATE is granted column by column: the settings and their version (V2),
+      // never the id.
       assertThat(
               strings(
                   admin,
@@ -342,7 +343,7 @@ class RowLevelSecurityIT {
                    where grantee = '%s' and table_name = 'tenants' and privilege_type = 'UPDATE'\
                   """
                       .formatted(MigratedDatabase.APP)))
-          .containsExactly("name rounding_minutes time_zone week_start");
+          .containsExactly("name rounding_minutes time_zone version week_start");
     }
   }
 

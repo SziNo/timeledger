@@ -7,6 +7,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import org.jspecify.annotations.Nullable;
 import org.springframework.core.env.Environment;
 
 /** Real HTTP calls to the running application, on the API port or the management port. */
@@ -42,10 +43,37 @@ public final class Http {
   }
 
   public static HttpResponse<String> send(int port, String method, String path, String... headers) {
+    return sendWithBody(port, method, path, null, headers);
+  }
+
+  /** A request on the API port with a JSON body and a bearer token. */
+  public HttpResponse<String> json(String method, String path, String token, String body) {
+    return sendWithBody(
+        apiPort(),
+        method,
+        path,
+        body,
+        "Authorization",
+        "Bearer " + token,
+        "Content-Type",
+        "application/json");
+  }
+
+  /** A request on the API port with a bearer token and no body. */
+  public HttpResponse<String> as(String method, String path, String token) {
+    return api(method, path, "Authorization", "Bearer " + token);
+  }
+
+  private static HttpResponse<String> sendWithBody(
+      int port, String method, String path, @Nullable String body, String... headers) {
     HttpRequest.Builder request =
         HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
             .timeout(Duration.ofSeconds(30))
-            .method(method, HttpRequest.BodyPublishers.noBody());
+            .method(
+                method,
+                body == null
+                    ? HttpRequest.BodyPublishers.noBody()
+                    : HttpRequest.BodyPublishers.ofString(body));
     if (headers.length > 0) {
       request.headers(headers);
     }

@@ -50,6 +50,33 @@ seed-demo [--anchor-week=YYYY-MM-DD] [--if-empty]
   answers.
 - On SIGTERM the requests in flight get up to 25 seconds to finish.
 
+## The API (so far)
+
+Every route below needs a token (see "Sign-in"). Ids are UUIDs; other tenants' rows are `404`, never `403`.
+
+| Method and path                         | Who      | What                                                                 |
+| --------------------------------------- | -------- | -------------------------------------------------------------------- |
+| `GET /api/me`                           | everyone | the signed-in member                                                 |
+| `GET /api/tenant`                       | everyone | the settings: name, time zone, first day of the week, rounding       |
+| `PUT /api/tenant`                       | admin    | change them (the first day is locked after the first submitted week) |
+| `GET /api/members`, `GET .../{id}`      | admin    | the members                                                          |
+| `PUT /api/members/{id}`                 | admin    | name, role, approver, active (members are never deleted)             |
+| `GET /api/projects`                     | everyone | admin: all; others: the projects they work on or lead                |
+| `POST /api/projects`                    | admin    | a new project (name, lead)                                           |
+| `PUT /api/projects/{id}`                | admin    | name, lead, archived (projects are never deleted)                    |
+| `GET /api/projects/{id}/members`        | admin    | who works on it                                                      |
+| `PUT`/`DELETE .../members/{memberId}`   | admin    | put someone on it, or take them off (both repeatable; entries stay)  |
+| `GET /api/audit?before=ID&limit=1..100` | admin    | the audit log, newest first; `next` is the `before` of the next page |
+
+- **Versions:** every editable row has a `version`. A `PUT` sends the version it was made on; if the row changed in
+  the meantime, the answer is `409` with `urn:timeledger:problem:stale`. Reload and retry.
+- **Errors:** invalid input is `400` with `errors: [{field, message}]`. A broken rule is `409` with its own type:
+  `stale`, `last-admin`, `week-start-locked`, `duplicate-name`, `project-archived`
+  (`urn:timeledger:problem:<name>`).
+- **Rules:** the approver is an active admin or manager, never the member; the tenant keeps an active admin; someone
+  who is demoted to member or deactivated stops being anyone's approver and any project's lead (those weeks go to
+  the admins). A project's lead is an active admin or manager. Every change has an audit row.
+
 ## Sign-in
 
 Every `/api` route except `/api/version` needs `Authorization: Bearer <access token>` from the identity provider
@@ -130,7 +157,8 @@ PostgreSQL 18, schema `timeledger`, two roles. Details and the reasons: `docs/pr
    ```
 
 2. **On every release**, `migrate` (the same image) applies `src/main/resources/db/migration` as the owner role.
-   Several copies at once are safe (Flyway's advisory lock). Migrations are expand/contract: the old version of the
+   Several copies at once are safe (Flyway's advisory lock). `V1` the tables and row-level security, `V2` the
+   `version` columns (A4a). Migrations are expand/contract: the old version of the
    API keeps running while they run.
 
 **Row-level security** is enabled and forced on every table, so neither the app nor the owner sees a row unless

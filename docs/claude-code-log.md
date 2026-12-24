@@ -132,6 +132,24 @@ wrong.
 - **Unsure:** the Cognito Essentials price per active user was not read (the search gave only the free tier); it is on
   the "Before the platform" list to check then.
 
+## A4a: the admin's API
+
+- **Done alone:** the V2 migration, the entities, the three services and their rules, the audit reader, the problem
+  types, the tests, and 18 mutation checks.
+- **Process:** #8 was closed by GitHub when #7's branch (its base) was deleted at the merge. The base was restored
+  for a moment, #8 reopened on `main`, and the branch removed again. From now on a stacked pull request gets `main` as
+  its base before the one below it is merged (Szino's instruction).
+- **Went wrong, and found by checks:**
+  - `@Validated` on the audit controller turned a too-large `limit` into a 500 (Spring's AOP check throws an
+    exception the problem handler does not know); Spring MVC's own check gives the 400;
+  - a missing column alias (`member_id`) in the assignees query;
+  - `MigrateIT` expected exactly one migration;
+  - a helper with an ambiguous overload in the test HTTP client.
+- **Checked, not assumed:** that the parallel-edit test really needs the database's version check. Without
+  `@Version`, all ten parallel edits returned 200.
+- **Unsure:** the parallel-edit test cannot tell which of the two checks refused each request; it proves the outcome
+  (one winner, no lost update), not the path.
+
 ## Keycloak 26.8.4-2 (#9, Dependabot)
 
 - Dependabot bumped Keycloak only in `compose.yaml`; `KeycloakIT` would have stayed on 26.8.3. Szino asked for one

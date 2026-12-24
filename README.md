@@ -22,9 +22,10 @@ Work in progress, built phase by phase. Each phase is one reviewed pull request.
 | A1a   | backend skeleton, minimal CI, required checks, Dependabot               | done        |
 | A1b   | the image: Dockerfile, start-time measurements, smoke test              | done        |
 | A2a   | data model, Flyway, row-level security, the two roles, isolation tests  | done        |
-| A2b   | the demo data generator and `seed-demo`                                 | in review   |
-| A3    | sign-in, Keycloak in compose, tenant from the token, memberships, roles | in review   |
-| A4    | projects, time entries, members, tenant settings, the audit log         | not started |
+| A2b   | the demo data generator and `seed-demo`                                 | done        |
+| A3    | sign-in, Keycloak in compose, tenant from the token, memberships, roles | done        |
+| A4a   | projects, members, tenant settings, the audit log (the admin API)       | in review   |
+| A4b   | time entries, the week view, rounding, copy last week                   | not started |
 | A5    | timesheets, reports, CSV export                                         | not started |
 | A6    | frontend frame: Angular, OIDC login, week view, OpenAPI types           | not started |
 | A7    | frontend: approvals, reports, admin pages, audit log                    | not started |

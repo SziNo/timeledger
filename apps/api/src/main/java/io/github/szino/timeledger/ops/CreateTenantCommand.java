@@ -1,6 +1,7 @@
 package io.github.szino.timeledger.ops;
 
 import io.github.szino.timeledger.config.DatabaseUrl;
+import io.github.szino.timeledger.settings.TenantRules;
 import io.github.szino.timeledger.tenant.TenantAwareJpaTransactionManager;
 import java.io.PrintStream;
 import java.sql.Connection;
@@ -8,7 +9,6 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.time.ZoneId;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -31,8 +31,6 @@ import org.springframework.context.ConfigurableApplicationContext;
  */
 @EnableConfigurationProperties(MigrateProperties.class)
 public final class CreateTenantCommand {
-
-  static final Set<Integer> ROUNDINGS = Set.of(1, 5, 6, 10, 15, 30);
 
   private static final Logger log = LoggerFactory.getLogger(CreateTenantCommand.class);
 
@@ -82,8 +80,7 @@ public final class CreateTenantCommand {
       throw new Options.UsageException("--name must be at most 200 characters.");
     }
     String zone = options.optional("time-zone").orElse("UTC");
-    // Region ids only ("Europe/Budapest"), not fixed offsets: summer time must follow the region.
-    if (!ZoneId.getAvailableZoneIds().contains(zone)) {
+    if (!TenantRules.isTimeZone(zone)) {
       throw new Options.UsageException(
           "--time-zone must be a region, like Europe/Budapest: " + zone);
     }
@@ -92,7 +89,7 @@ public final class CreateTenantCommand {
       throw new Options.UsageException("--week-start must be 1 (Monday) to 7 (Sunday).");
     }
     int rounding = number(options, "rounding", 1);
-    if (!ROUNDINGS.contains(rounding)) {
+    if (!TenantRules.ROUNDINGS.contains(rounding)) {
       throw new Options.UsageException("--rounding must be one of 1, 5, 6, 10, 15, 30.");
     }
     return new NewTenant(name, zone, weekStart, rounding);

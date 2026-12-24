@@ -687,3 +687,47 @@ The API answers `409` (the version changed). The page shows the API's sentence, 
 `approved`, with who decided and when), hides the buttons and refreshes the list.
 
 </details>
+
+## A7b: the admin pages and the audit log
+
+1. The members page offers only active admins and managers as approvers. Is that what stops a member from being
+   approved by another member?
+
+<details>
+<summary>Answer</summary>
+
+No. It only makes the right choice easy. The API refuses any other approver (`400`, "must be an active admin or
+manager"), whatever a client sends. The page follows the API's rule; it never replaces it.
+
+</details>
+
+2. Why does the settings form use `getRawValue()` and not `value`?
+
+<details>
+<summary>Answer</summary>
+
+When the first day of the week is locked, its control is disabled, and a disabled control is left out of `value`. The
+API wants the whole settings, so the locked value is sent unchanged.
+
+</details>
+
+3. Why is each admin tab a route, and not just a tab of a `mat-tab-group`?
+
+<details>
+<summary>Answer</summary>
+
+A route can be linked, reloaded and reached with the browser's Back button, and each tab's code is loaded only when it
+is opened.
+
+</details>
+
+4. For A8, why does each data-changing browser test get its own demo user instead of running the tests one by one
+   (`workers: 1`)?
+
+<details>
+<summary>Answer</summary>
+
+With one worker the tests still depend on each other's order and data; it only stops the failures from showing. With
+their own users they are really independent, so they can run in parallel and in any order.
+
+</details>

@@ -16,9 +16,10 @@ spring:
   jpa:
     open-in-view: false
     hibernate:
-      # Hibernate never changes the schema: Flyway owns it (phase A2a). Written out, also because
-      # the default is decided by asking the pool for a connection, which waited for the
-      # connection timeout (3 s) on every start while the database was down.
+      # Hibernate never changes the schema: Flyway owns it, in the "migrate" command only (Spring
+      # Boot's Flyway auto-configuration is not on the class path, so nothing migrates at start).
+      # Written out, also because the default is decided by asking the pool for a connection,
+      # which waited for the connection timeout (3 s) on every start while the database was down.
       ddl-auto: none
     properties:
       hibernate:
@@ -27,9 +28,6 @@ spring:
         boot.allow_jdbc_metadata_access: false
       jakarta.persistence.database-product-name: PostgreSQL
       jakarta.persistence.database-product-version: "18"
-  flyway:
-    # Migrations never run when the API starts: the "migrate" command runs them (phase A2a).
-    enabled: false
 
 server:
   port: 8080

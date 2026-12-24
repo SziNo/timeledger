@@ -53,30 +53,21 @@ public record TimeledgerProperties(
       @DefaultValue("verify-full")
           @Pattern(regexp = "disable|allow|prefer|require|verify-ca|verify-full")
           String sslmode,
-      @DefaultValue("") String sslrootcert) {
+      @DefaultValue("") String sslrootcert,
+      // TIMELEDGER_DB_POOLSIZE: connections per process. With 2-6 copies, the database must
+      // allow copies x this many connections for the app role.
+      @DefaultValue("10") @Min(1) @Max(100) int poolSize) {
 
     /** The JDBC URL, without the user and the password. */
     public String jdbcUrl() {
-      StringBuilder url =
-          new StringBuilder("jdbc:postgresql://")
-              .append(host)
-              .append(':')
-              .append(port)
-              .append('/')
-              .append(name)
-              .append("?sslmode=")
-              .append(sslmode);
-      if (!sslrootcert.isBlank()) {
-        url.append("&sslrootcert=").append(sslrootcert);
-      }
-      return url.toString();
+      return DatabaseUrl.of(host, port, name, sslmode, sslrootcert);
     }
 
     @Override
     public String toString() {
       // Never print the password, not even in a debug log.
-      return "Db[host=%s, port=%d, name=%s, user=%s, sslmode=%s]"
-          .formatted(host, port, name, user, sslmode);
+      return "Db[host=%s, port=%d, name=%s, user=%s, sslmode=%s, poolSize=%d]"
+          .formatted(host, port, name, user, sslmode, poolSize);
     }
   }
 }

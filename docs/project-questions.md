@@ -105,3 +105,61 @@ So that `main` is never unprotected: from the first push a pull request is requi
 blocked. The required status checks are added in A1, once the CI workflow exists and its job names are known.
 
 </details>
+
+## A1a: the backend skeleton
+
+1. Why does the request log filter read the route template in its `finally` block, after `chain.doFilter`?
+
+<details>
+<summary>Answer</summary>
+
+The DispatcherServlet sets `BEST_MATCHING_PATTERN_ATTRIBUTE` only when it picks the handler, which happens inside
+`chain.doFilter`. Before that call the attribute does not exist yet, and every request would be logged as `UNMATCHED`:
+the same mistake that labelled every request "unmatched" in the previous project.
+
+</details>
+
+2. A request comes straight from the internet (`203.0.113.10`) with `X-Forwarded-For: 10.0.0.5`. Which `ip` is logged,
+   and why?
+
+<details>
+<summary>Answer</summary>
+
+`203.0.113.10`. The direct peer is not a trusted proxy, so its `X-Forwarded-For` is ignored completely: anybody can
+write that header. Only a request that comes from a trusted range (our own load balancer) has its header read.
+
+</details>
+
+3. Why is the environment variable `TIMELEDGER_TRUSTED_PROXIES` bound from a nested record, and not from a property
+   called `trusted-proxies`?
+
+<details>
+<summary>Answer</summary>
+
+Spring's mapping of environment variables drops dashes: `timeledger.trusted-proxies` would be
+`TIMELEDGER_TRUSTEDPROXIES`. The nested record makes the property `timeledger.trusted.proxies`, whose variable is
+`TIMELEDGER_TRUSTED_PROXIES`. A test binds every documented name through a real environment source.
+
+</details>
+
+4. The database is down when a pod starts. What do `/healthz` and `/readyz` answer, and why does that matter on the
+   platform?
+
+<details>
+<summary>Answer</summary>
+
+`/healthz` answers 200, `/readyz` 503. The pool does not connect at start and Hibernate does not read the database's
+metadata, so the process starts. Kubernetes keeps the pod out of the Service until the database answers, but does not
+restart it: an outage of the database does not turn into every pod restarting at once.
+
+</details>
+
+5. Why is there no `wrapperSha256Sum` in `maven-wrapper.properties`?
+
+<details>
+<summary>Answer</summary>
+
+It is the checksum of `maven-wrapper.jar`, and this wrapper is script-only: there is no jar. The Maven download itself
+is checked with `distributionSha256Sum`.
+
+</details>

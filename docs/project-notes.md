@@ -2492,3 +2492,17 @@ static String postgresImage(String compose) {
   return images.getFirst();
 }
 ```
+
+## After A9: a browser test that failed by the calendar (2027-01-02)
+
+`e2e/reports.spec.ts` opened the reports page, which shows this month so far, and expected time in it. The demo data
+ends on the current week's Wednesday, as if it were Wednesday evening. On Saturday 2 January 2027 that was 30
+December, so January was empty and the test failed, in the platform repository's CI, with the same app code that had
+passed on 31 December. The same happens on other days too, always at the start of a month.
+
+- **Fixed in the test, not in the app:** an empty report in the first days of a month is right. The test now asks for
+  the last four weeks, which always have time in them, and still checks that the page opens with this month.
+- **Rejected:** other demo data (every other test relies on it as it is); a retry (it would fail again on the same day).
+- The fix was made in
+  [timeledger-cloud-native](https://github.com/SziNo/timeledger-cloud-native) first and passed there; this is the same
+  file, so the two copies of `apps/` stay alike here.
